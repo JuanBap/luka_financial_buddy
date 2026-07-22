@@ -1,0 +1,4 @@
+Aplicación web que me permita
+
+- Persistencia de datos usando supabase ( cómo debe hacerlo)
+- Llevar registro de ingresos y egresos (qué debe hacer)
