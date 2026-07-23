@@ -1,0 +1,4 @@
+ stack tecnológico
+ - arquitectura cliente servidor
+ - frontend usar X en la versión Y con la librería Z
+ - backend usar lenguaje Python  usando FastAPI 
