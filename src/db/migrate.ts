@@ -1,0 +1,175 @@
+import { db } from "./index";
+import * as schema from "./schema";
+import { sql } from "drizzle-orm";
+
+let ran = false;
+
+export function ensureDb() {
+  if (ran) return;
+  ran = true;
+
+  db.run(sql`CREATE TABLE IF NOT EXISTS config_legal (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    anio INTEGER NOT NULL UNIQUE,
+    smmlv INTEGER NOT NULL,
+    aux_transporte INTEGER NOT NULL,
+    pct_salud_emp REAL NOT NULL,
+    pct_pension_emp REAL NOT NULL,
+    pct_salud_ind REAL NOT NULL,
+    pct_pension_ind REAL NOT NULL,
+    pct_ibc REAL NOT NULL,
+    pct_arl REAL NOT NULL
+  )`);
+
+  db.run(sql`CREATE TABLE IF NOT EXISTS perfil (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL,
+    esquema_aportes TEXT NOT NULL DEFAULT 'independiente',
+    dia_limite_planilla INTEGER NOT NULL DEFAULT 10,
+    nivel_riesgo_arl INTEGER NOT NULL DEFAULT 1
+  )`);
+
+  db.run(sql`CREATE TABLE IF NOT EXISTS fuentes_ingreso (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL,
+    tipo TEXT NOT NULL,
+    monto_mensual INTEGER NOT NULL,
+    incluye_en_ibc INTEGER NOT NULL DEFAULT 0,
+    activa INTEGER NOT NULL DEFAULT 1,
+    fecha_inicio TEXT NOT NULL
+  )`);
+
+  db.run(sql`CREATE TABLE IF NOT EXISTS categorias (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL,
+    padre_id INTEGER,
+    color TEXT NOT NULL DEFAULT '#64748b',
+    icono TEXT NOT NULL DEFAULT 'circle'
+  )`);
+
+  db.run(sql`CREATE TABLE IF NOT EXISTS movimientos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha TEXT NOT NULL,
+    tipo TEXT NOT NULL,
+    monto INTEGER NOT NULL,
+    categoria_id INTEGER,
+    fuente_ingreso_id INTEGER,
+    nota TEXT
+  )`);
+
+  db.run(sql`CREATE TABLE IF NOT EXISTS presupuestos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    categoria_id INTEGER NOT NULL,
+    periodo TEXT NOT NULL,
+    monto INTEGER NOT NULL
+  )`);
+
+  db.run(sql`CREATE TABLE IF NOT EXISTS deudas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL,
+    monto_original INTEGER NOT NULL,
+    saldo_actual INTEGER NOT NULL,
+    tasa_valor REAL NOT NULL,
+    tasa_tipo TEXT NOT NULL DEFAULT 'EA',
+    cuota_minima INTEGER NOT NULL,
+    dia_pago INTEGER NOT NULL DEFAULT 1,
+    activa INTEGER NOT NULL DEFAULT 1
+  )`);
+
+  db.run(sql`CREATE TABLE IF NOT EXISTS pagos_deuda (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    deuda_id INTEGER NOT NULL,
+    fecha TEXT NOT NULL,
+    monto INTEGER NOT NULL,
+    es_abono_extra INTEGER NOT NULL DEFAULT 0
+  )`);
+
+  db.run(sql`CREATE TABLE IF NOT EXISTS aportes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    periodo TEXT NOT NULL UNIQUE,
+    ibc INTEGER NOT NULL,
+    valor_salud INTEGER NOT NULL,
+    valor_pension INTEGER NOT NULL,
+    valor_arl INTEGER NOT NULL DEFAULT 0,
+    total INTEGER NOT NULL,
+    estado TEXT NOT NULL DEFAULT 'pendiente',
+    fecha_limite TEXT NOT NULL,
+    fecha_pago TEXT,
+    movimiento_id INTEGER
+  )`);
+
+  // Seed config legal if empty
+  const existingConfig = db.select().from(schema.configLegal).all();
+  if (existingConfig.length === 0) {
+    db.insert(schema.configLegal).values({
+      anio: 2026,
+      smmlv: 1423500,
+      auxTransporte: 200000,
+      pctSaludEmp: 0.04,
+      pctPensionEmp: 0.04,
+      pctSaludInd: 0.125,
+      pctPensionInd: 0.16,
+      pctIbc: 0.40,
+      pctArl: 0.00522,
+    }).run();
+  }
+
+  // Seed perfil if empty
+  const existingPerfil = db.select().from(schema.perfil).all();
+  if (existingPerfil.length === 0) {
+    db.insert(schema.perfil).values({
+      nombre: "Mi perfil",
+      esquemaAportes: "independiente",
+      diaLimitePlanilla: 10,
+      nivelRiesgoArl: 1,
+    }).run();
+  }
+
+  // Seed default categories if empty
+  const existingCats = db.select().from(schema.categorias).all();
+  if (existingCats.length === 0) {
+    const rootCats = [
+      { nombre: "Vivienda", color: "#3b82f6", icono: "home" },
+      { nombre: "Alimentación", color: "#22c55e", icono: "utensils" },
+      { nombre: "Transporte", color: "#f59e0b", icono: "car" },
+      { nombre: "Salud", color: "#ef4444", icono: "heart" },
+      { nombre: "Educación", color: "#8b5cf6", icono: "book-open" },
+      { nombre: "Entretenimiento", color: "#ec4899", icono: "tv" },
+      { nombre: "Ropa", color: "#14b8a6", icono: "shopping-bag" },
+      { nombre: "Aportes", color: "#6366f1", icono: "shield" },
+      { nombre: "Deudas", color: "#f97316", icono: "credit-card" },
+      { nombre: "Otros", color: "#64748b", icono: "more-horizontal" },
+    ] as const;
+
+    for (const cat of rootCats) {
+      db.insert(schema.categorias).values({ ...cat, padreId: null }).run();
+    }
+
+    const cats = db.select().from(schema.categorias).all();
+    const getId = (nombre: string) => cats.find((c) => c.nombre === nombre)?.id;
+
+    const subcats: Array<{ nombre: string; padre: string; color: string; icono: string }> = [
+      { nombre: "Arriendo/Hipoteca", padre: "Vivienda", color: "#3b82f6", icono: "home" },
+      { nombre: "Servicios públicos", padre: "Vivienda", color: "#3b82f6", icono: "zap" },
+      { nombre: "Internet/TV", padre: "Vivienda", color: "#3b82f6", icono: "wifi" },
+      { nombre: "Mercado", padre: "Alimentación", color: "#22c55e", icono: "shopping-cart" },
+      { nombre: "Restaurantes", padre: "Alimentación", color: "#22c55e", icono: "utensils" },
+      { nombre: "Gasolina", padre: "Transporte", color: "#f59e0b", icono: "fuel" },
+      { nombre: "Transporte público", padre: "Transporte", color: "#f59e0b", icono: "bus" },
+      { nombre: "Médico/Clínica", padre: "Salud", color: "#ef4444", icono: "stethoscope" },
+      { nombre: "Medicamentos", padre: "Salud", color: "#ef4444", icono: "pill" },
+    ];
+
+    for (const sub of subcats) {
+      const padreId = getId(sub.padre);
+      if (padreId) {
+        db.insert(schema.categorias).values({
+          nombre: sub.nombre,
+          padreId,
+          color: sub.color,
+          icono: sub.icono,
+        }).run();
+      }
+    }
+  }
+}

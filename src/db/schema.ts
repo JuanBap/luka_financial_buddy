@@ -1,0 +1,113 @@
+import { sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
+
+export const configLegal = sqliteTable("config_legal", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  anio: integer("anio").notNull().unique(),
+  smmlv: integer("smmlv").notNull(),
+  auxTransporte: integer("aux_transporte").notNull(),
+  pctSaludEmp: real("pct_salud_emp").notNull(),
+  pctPensionEmp: real("pct_pension_emp").notNull(),
+  pctSaludInd: real("pct_salud_ind").notNull(),
+  pctPensionInd: real("pct_pension_ind").notNull(),
+  pctIbc: real("pct_ibc").notNull(),
+  pctArl: real("pct_arl").notNull(),
+});
+
+export const perfil = sqliteTable("perfil", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  nombre: text("nombre").notNull(),
+  esquemaAportes: text("esquema_aportes", {
+    enum: ["empleado", "independiente"],
+  })
+    .notNull()
+    .default("independiente"),
+  diaLimitePlanilla: integer("dia_limite_planilla").notNull().default(10),
+  nivelRiesgoArl: integer("nivel_riesgo_arl").notNull().default(1),
+});
+
+export const fuentesIngreso = sqliteTable("fuentes_ingreso", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  nombre: text("nombre").notNull(),
+  tipo: text("tipo", { enum: ["salarial", "bono", "otro"] }).notNull(),
+  montoMensual: integer("monto_mensual").notNull(),
+  incluyeEnIbc: integer("incluye_en_ibc", { mode: "boolean" })
+    .notNull()
+    .default(false),
+  activa: integer("activa", { mode: "boolean" }).notNull().default(true),
+  fechaInicio: text("fecha_inicio").notNull(),
+});
+
+export const categorias = sqliteTable("categorias", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  nombre: text("nombre").notNull(),
+  padreId: integer("padre_id"),
+  color: text("color").notNull().default("#64748b"),
+  icono: text("icono").notNull().default("circle"),
+});
+
+export const movimientos = sqliteTable("movimientos", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  fecha: text("fecha").notNull(),
+  tipo: text("tipo", { enum: ["ingreso", "gasto"] }).notNull(),
+  monto: integer("monto").notNull(),
+  categoriaId: integer("categoria_id"),
+  fuenteIngresoId: integer("fuente_ingreso_id"),
+  nota: text("nota"),
+});
+
+export const presupuestos = sqliteTable("presupuestos", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  categoriaId: integer("categoria_id").notNull(),
+  periodo: text("periodo").notNull(),
+  monto: integer("monto").notNull(),
+});
+
+export const deudas = sqliteTable("deudas", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  nombre: text("nombre").notNull(),
+  montoOriginal: integer("monto_original").notNull(),
+  saldoActual: integer("saldo_actual").notNull(),
+  tasaValor: real("tasa_valor").notNull(),
+  tasaTipo: text("tasa_tipo", { enum: ["EA", "MV", "NAMV"] })
+    .notNull()
+    .default("EA"),
+  cuotaMinima: integer("cuota_minima").notNull(),
+  diaPago: integer("dia_pago").notNull().default(1),
+  activa: integer("activa", { mode: "boolean" }).notNull().default(true),
+});
+
+export const pagosDeuda = sqliteTable("pagos_deuda", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  deudaId: integer("deuda_id").notNull(),
+  fecha: text("fecha").notNull(),
+  monto: integer("monto").notNull(),
+  esAbonoExtra: integer("es_abono_extra", { mode: "boolean" })
+    .notNull()
+    .default(false),
+});
+
+export const aportes = sqliteTable("aportes", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  periodo: text("periodo").notNull().unique(),
+  ibc: integer("ibc").notNull(),
+  valorSalud: integer("valor_salud").notNull(),
+  valorPension: integer("valor_pension").notNull(),
+  valorArl: integer("valor_arl").notNull().default(0),
+  total: integer("total").notNull(),
+  estado: text("estado", { enum: ["pendiente", "pagado"] })
+    .notNull()
+    .default("pendiente"),
+  fechaLimite: text("fecha_limite").notNull(),
+  fechaPago: text("fecha_pago"),
+  movimientoId: integer("movimiento_id"),
+});
+
+export type ConfigLegal = typeof configLegal.$inferSelect;
+export type Perfil = typeof perfil.$inferSelect;
+export type FuenteIngreso = typeof fuentesIngreso.$inferSelect;
+export type Categoria = typeof categorias.$inferSelect;
+export type Movimiento = typeof movimientos.$inferSelect;
+export type Presupuesto = typeof presupuestos.$inferSelect;
+export type Deuda = typeof deudas.$inferSelect;
+export type PagoDeuda = typeof pagosDeuda.$inferSelect;
+export type Aporte = typeof aportes.$inferSelect;
