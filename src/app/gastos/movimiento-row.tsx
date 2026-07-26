@@ -14,31 +14,39 @@ export function MovimientoRow({
   categoria?: Categoria;
 }) {
   const router = useRouter();
+  const color = categoria?.color ?? "#64748b";
 
   return (
-    <div className="flex items-center justify-between py-3">
-      <div className="flex items-center gap-3">
+    <div className="flex items-center justify-between py-2.5 group">
+      <div className="flex items-center gap-3 min-w-0">
         <div
           className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
-          style={{ backgroundColor: categoria ? `${categoria.color}20` : "#64748b20" }}
+          style={{ backgroundColor: `${color}1f` }}
         >
           {movimiento.tipo === "ingreso" ? (
             <TrendingUp size={14} className="text-green-600" />
           ) : (
-            <TrendingDown size={14} className="text-red-500" />
+            <TrendingDown size={14} style={{ color }} />
           )}
         </div>
-        <div>
-          <p className="text-sm font-medium">{movimiento.nota ?? (categoria?.nombre ?? "Sin categoría")}</p>
-          <p className="text-xs text-[var(--muted-foreground)]">
-            {movimiento.fecha} {categoria && !movimiento.nota && ""}
-            {movimiento.nota && categoria && ` · ${categoria.nombre}`}
+        <div className="min-w-0">
+          <p className="text-sm font-medium truncate">
+            {movimiento.nota || categoria?.nombre || "Sin categoría"}
           </p>
+          {categoria && (
+            <span
+              className="inline-flex items-center gap-1 text-[11px] rounded-full px-1.5 py-px mt-0.5"
+              style={{ backgroundColor: `${color}1a`, color }}
+            >
+              <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: color }} />
+              {categoria.nombre}
+            </span>
+          )}
         </div>
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-1.5 shrink-0">
         <span
-          className={`font-semibold text-sm ${
+          className={`font-semibold text-sm tabular-nums ${
             movimiento.tipo === "ingreso" ? "text-green-600" : "text-red-500"
           }`}
         >
@@ -51,9 +59,10 @@ export function MovimientoRow({
             await eliminarMovimiento(movimiento.id);
             router.refresh();
           }}
-          className="text-[var(--muted-foreground)] hover:text-red-500"
+          className="h-7 w-7 text-[var(--muted-foreground)] opacity-0 group-hover:opacity-100 hover:text-red-500 transition-opacity"
+          aria-label="Eliminar movimiento"
         >
-          <Trash2 size={14} />
+          <Trash2 size={13} />
         </Button>
       </div>
     </div>

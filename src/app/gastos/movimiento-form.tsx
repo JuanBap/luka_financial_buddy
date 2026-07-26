@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import { crearMovimiento } from "@/server/gastos";
 import { parseCOP, formatCOP, hoyISO } from "@/lib/money";
 import { Categoria } from "@/db/schema";
@@ -38,16 +37,16 @@ export function MovimientoForm({ categorias }: { categorias: Categoria[] }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4">
-      <div className="space-y-1.5">
-        <Label>Tipo</Label>
-        <div className="flex rounded-md border border-[var(--border)] overflow-hidden">
+    <form onSubmit={handleSubmit} className="space-y-4">
+      {/* Tipo + monto: lo primero que se llena */}
+      <div className="flex gap-3">
+        <div className="flex rounded-md border border-[var(--border)] overflow-hidden shrink-0">
           {(["gasto", "ingreso"] as const).map((t) => (
             <button
               key={t}
               type="button"
               onClick={() => setTipo(t)}
-              className={`flex-1 py-2 text-sm font-medium transition-colors ${
+              className={`px-3.5 py-2 text-sm font-medium transition-colors ${
                 tipo === t
                   ? t === "gasto"
                     ? "bg-red-500 text-white"
@@ -59,54 +58,50 @@ export function MovimientoForm({ categorias }: { categorias: Categoria[] }) {
             </button>
           ))}
         </div>
-      </div>
-
-      <div className="space-y-1.5">
-        <Label htmlFor="fecha">Fecha</Label>
-        <Input id="fecha" name="fecha" type="date" defaultValue={hoyISO()} required />
-      </div>
-
-      <div className="space-y-1.5">
-        <Label htmlFor="monto">Monto</Label>
         <Input
-          id="monto"
-          placeholder="Ej: 50.000"
+          placeholder="$ 0"
+          className="text-lg font-semibold"
           value={montoRaw}
           onChange={(e) => {
             const v = parseCOP(e.target.value);
             setMontoRaw(v ? formatCOP(v) : e.target.value);
           }}
           required
+          aria-label="Monto"
         />
       </div>
 
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="categoriaId">Categoría</Label>
+          <Select id="categoriaId" name="categoriaId">
+            <option value="">Sin categoría</option>
+            {padres.map((p) => (
+              <optgroup key={p.id} label={p.nombre}>
+                <option value={p.id}>{p.nombre}</option>
+                {hijos.filter((h) => h.padreId === p.id).map((h) => (
+                  <option key={h.id} value={h.id}>
+                    &nbsp;&nbsp;{h.nombre}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </Select>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="fecha">Fecha</Label>
+          <Input id="fecha" name="fecha" type="date" defaultValue={hoyISO()} required />
+        </div>
+      </div>
+
       <div className="space-y-1.5">
-        <Label htmlFor="categoriaId">Categoría</Label>
-        <Select id="categoriaId" name="categoriaId">
-          <option value="">Sin categoría</option>
-          {padres.map((p) => (
-            <optgroup key={p.id} label={p.nombre}>
-              <option value={p.id}>{p.nombre}</option>
-              {hijos.filter((h) => h.padreId === p.id).map((h) => (
-                <option key={h.id} value={h.id}>
-                  &nbsp;&nbsp;{h.nombre}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </Select>
-      </div>
-
-      <div className="md:col-span-2 space-y-1.5">
         <Label htmlFor="nota">Nota (opcional)</Label>
-        <Textarea id="nota" name="nota" placeholder="Descripción del movimiento" className="h-16" />
+        <Input id="nota" name="nota" placeholder="Ej: mercado de la semana" />
       </div>
 
-      <div className="md:col-span-2">
-        <Button type="submit" disabled={loading}>
-          {loading ? "Guardando..." : "Registrar"}
-        </Button>
-      </div>
+      <Button type="submit" disabled={loading} className="w-full">
+        {loading ? "Guardando..." : tipo === "gasto" ? "Registrar gasto" : "Registrar ingreso"}
+      </Button>
     </form>
   );
 }
