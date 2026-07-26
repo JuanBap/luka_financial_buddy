@@ -119,7 +119,7 @@ export function ensureDb() {
   if (existingPerfil.length === 0) {
     db.insert(schema.perfil).values({
       nombre: "Mi perfil",
-      esquemaAportes: "independiente",
+      esquemaAportes: "empleado",
       diaLimitePlanilla: 10,
       nivelRiesgoArl: 1,
     }).run();

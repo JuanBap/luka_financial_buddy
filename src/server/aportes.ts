@@ -18,6 +18,19 @@ export async function getAporteActual() {
   return db.select().from(aportes).where(eq(aportes.periodo, periodo)).get() ?? null;
 }
 
+export async function getPerfil() {
+  ensureDb();
+  return db.select().from(perfil).get() ?? null;
+}
+
+export async function regenerarAporte(periodo?: string) {
+  ensureDb();
+  const p = periodo ?? periodoActual();
+  db.delete(aportes).where(eq(aportes.periodo, p)).run();
+  revalidatePath("/aportes");
+  revalidatePath("/");
+}
+
 export async function generarAporte(periodo?: string) {
   ensureDb();
   const p = periodo ?? periodoActual();
@@ -33,23 +46,27 @@ export async function generarAporte(periodo?: string) {
 
   const fuentes = db.select().from(fuentesIngreso).where(eq(fuentesIngreso.activa, true)).all();
 
-  let ingreso = 0;
-  if (perfilData.esquemaAportes === "independiente") {
-    ingreso = fuentes.reduce((s, f) => {
-      if (f.tipo === "salarial" || f.incluyeEnIbc) return s + f.montoMensual;
-      return s;
-    }, 0);
-  } else {
-    ingreso = fuentes.filter((f) => f.tipo === "salarial").reduce((s, f) => s + f.montoMensual, 0);
-  }
+  // Para empleados, la base es el salario salarial.
+  // Para independientes, también incluye fuentes con incluyeEnIbc = true.
+  const ingreso =
+    perfilData.esquemaAportes === "independiente"
+      ? fuentes.reduce((s, f) => (f.tipo === "salarial" || f.incluyeEnIbc ? s + f.montoMensual : s), 0)
+      : fuentes.filter((f) => f.tipo === "salarial").reduce((s, f) => s + f.montoMensual, 0);
 
-  const resultado = calcularPila(ingreso, {
-    smmlv: config.smmlv,
-    pctSaludInd: config.pctSaludInd,
-    pctPensionInd: config.pctPensionInd,
-    pctArl: config.pctArl,
-    pctIbc: config.pctIbc,
-  }, perfilData.nivelRiesgoArl > 0);
+  const resultado = calcularPila(
+    ingreso,
+    {
+      smmlv: config.smmlv,
+      pctSaludInd: config.pctSaludInd,
+      pctPensionInd: config.pctPensionInd,
+      pctArl: config.pctArl,
+      pctIbc: config.pctIbc,
+      pctSaludEmp: config.pctSaludEmp,
+      pctPensionEmp: config.pctPensionEmp,
+    },
+    perfilData.esquemaAportes,
+    perfilData.nivelRiesgoArl > 0
+  );
 
   const [anio, mes] = p.split("-").map(Number);
   const fechaLimite = `${anio}-${String(mes).padStart(2, "0")}-${String(perfilData.diaLimitePlanilla).padStart(2, "0")}`;
@@ -76,7 +93,6 @@ export async function marcarAportePagado(id: number) {
   if (!aporte) return;
 
   const fecha = hoyISO();
-
   const mov = db.insert(movimientos).values({
     fecha,
     tipo: "gasto",
