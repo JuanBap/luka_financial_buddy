@@ -1,10 +1,13 @@
 import { getFuentes } from "@/server/ingresos";
-import { formatCOP } from "@/lib/money";
+import { getMovimientos } from "@/server/gastos";
+import { formatCOP, periodoActual, periodoLabel } from "@/lib/money";
 import { calcularPrestaciones } from "@/lib/engine/prestaciones";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { FuenteForm } from "./fuente-form";
 import { FuenteRow } from "./fuente-row";
-import { TrendingUp, Gift, PiggyBank, Percent, CalendarClock } from "lucide-react";
+import { ExtraForm } from "./extra-form";
+import { MovimientoRow } from "../gastos/movimiento-row";
+import { TrendingUp, Gift, PiggyBank, Percent, CalendarClock, Sparkles } from "lucide-react";
 
 const PALETA = ["#10b981", "#3b82f6", "#8b5cf6", "#f59e0b", "#ec4899", "#14b8a6"];
 
@@ -25,7 +28,10 @@ function diasFaltantes(d: Date, hoy: Date): number {
 }
 
 export default async function IngresosPage() {
-  const fuentes = await getFuentes();
+  const periodo = periodoActual();
+  const [fuentes, movsMes] = await Promise.all([getFuentes(), getMovimientos(periodo)]);
+  const extras = movsMes.filter((m) => m.tipo === "ingreso");
+  const totalExtras = extras.reduce((s, m) => s + m.monto, 0);
   const activas = fuentes.filter((f) => f.activa);
   const totalMensual = activas.reduce((s, f) => s + f.montoMensual, 0);
   const salarial = activas.find((f) => f.tipo === "salarial");
@@ -184,6 +190,38 @@ export default async function IngresosPage() {
                   <FuenteRow key={f.id} fuente={f} />
                 ))}
               </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Ingresos extra del mes */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <Sparkles size={16} className="text-amber-400" />
+                Ingresos extra de {periodoLabel(periodo)}
+              </CardTitle>
+              <CardDescription className="mt-1.5">
+                Plata que llegó fuera de tu sueldo: regalos, ventas, trabajos puntuales
+              </CardDescription>
+            </div>
+            {totalExtras > 0 && (
+              <span className="text-lg font-bold text-green-600 tabular-nums">
+                +{formatCOP(totalExtras)}
+              </span>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <ExtraForm />
+          {extras.length > 0 && (
+            <div className="divide-y divide-[var(--border)] border-t border-[var(--border)] pt-1">
+              {extras.map((m) => (
+                <MovimientoRow key={m.id} movimiento={m} />
+              ))}
             </div>
           )}
         </CardContent>

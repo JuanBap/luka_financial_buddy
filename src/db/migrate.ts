@@ -98,6 +98,25 @@ export function ensureDb() {
     movimiento_id INTEGER
   )`);
 
+  db.run(sql`CREATE TABLE IF NOT EXISTS cuentas_ahorro (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL,
+    entidad TEXT NOT NULL DEFAULT '',
+    tasa_ea REAL NOT NULL DEFAULT 0,
+    saldo INTEGER NOT NULL DEFAULT 0,
+    color TEXT NOT NULL DEFAULT '#8b5cf6',
+    activa INTEGER NOT NULL DEFAULT 1
+  )`);
+
+  db.run(sql`CREATE TABLE IF NOT EXISTS movimientos_ahorro (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cuenta_id INTEGER NOT NULL,
+    fecha TEXT NOT NULL,
+    tipo TEXT NOT NULL,
+    monto INTEGER NOT NULL,
+    nota TEXT
+  )`);
+
   // Seed config legal if empty
   const existingConfig = db.select().from(schema.configLegal).all();
   if (existingConfig.length === 0) {

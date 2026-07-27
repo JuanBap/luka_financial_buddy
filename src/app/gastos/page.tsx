@@ -1,18 +1,12 @@
-import Link from "next/link";
 import { getMovimientos, getCategorias } from "@/server/gastos";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { formatCOP, periodoActual, periodoLabel } from "@/lib/money";
 import { MovimientoForm } from "./movimiento-form";
 import { MovimientoRow } from "./movimiento-row";
 import { DonutGastos, type DonutSlice } from "@/components/charts/donut-gastos";
-import { ChevronLeft, ChevronRight, ShoppingCart, TrendingUp, Receipt, CalendarDays } from "lucide-react";
+import { PeriodoNav } from "@/components/periodo-nav";
+import { ShoppingCart, TrendingUp, Receipt, CalendarDays } from "lucide-react";
 import type { Movimiento } from "@/db/schema";
-
-function periodoVecino(periodo: string, delta: number): string {
-  const [anio, mes] = periodo.split("-").map(Number);
-  const d = new Date(anio, mes - 1 + delta, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
 
 function labelDia(fecha: string): string {
   const d = new Date(fecha + "T00:00:00");
@@ -79,27 +73,7 @@ export default async function GastosPage({
           <h1 className="text-2xl font-semibold">Gastos</h1>
           <p className="text-sm text-[var(--muted-foreground)] mt-1">Movimientos y distribución por categoría</p>
         </div>
-        <div className="flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] p-1">
-          <Link
-            href={`/gastos?periodo=${periodoVecino(periodo, -1)}`}
-            className="p-1.5 rounded-md hover:bg-[var(--muted)] text-[var(--muted-foreground)] transition-colors"
-            aria-label="Mes anterior"
-          >
-            <ChevronLeft size={16} />
-          </Link>
-          <span className="text-sm font-medium px-2 min-w-[86px] text-center">{periodoLabel(periodo)}</span>
-          <Link
-            href={esMesActual ? "#" : `/gastos?periodo=${periodoVecino(periodo, 1)}`}
-            aria-label="Mes siguiente"
-            className={`p-1.5 rounded-md transition-colors ${
-              esMesActual
-                ? "text-[var(--border)] pointer-events-none"
-                : "hover:bg-[var(--muted)] text-[var(--muted-foreground)]"
-            }`}
-          >
-            <ChevronRight size={16} />
-          </Link>
-        </div>
+        <PeriodoNav periodo={periodo} basePath="/gastos" />
       </div>
 
       {/* Stats */}

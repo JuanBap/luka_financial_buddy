@@ -1,48 +1,96 @@
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { TrendingUp, ShoppingCart, CreditCard, Shield, AlertCircle, ArrowRight } from "lucide-react";
+import {
+  TrendingUp,
+  ShoppingCart,
+  CreditCard,
+  Shield,
+  AlertCircle,
+  ArrowRight,
+  PiggyBank,
+} from "lucide-react";
 import { getMovimientos, getCategorias } from "@/server/gastos";
 import { getFuentes } from "@/server/ingresos";
 import { getDeudas } from "@/server/deudas";
-import { getAporteActual } from "@/server/aportes";
+import { getAportes } from "@/server/aportes";
+import { getCuentas } from "@/server/ahorros";
 import { getTendenciaMensual } from "@/server/dashboard";
 import { formatCOP, periodoActual, periodoLabel } from "@/lib/money";
 import { TendenciaChart, type TendenciaPunto } from "@/components/charts/tendencia-chart";
 import { DonutGastos, type DonutSlice } from "@/components/charts/donut-gastos";
+import { AcumuladoChart, type PuntoAcumulado } from "@/components/charts/acumulado-chart";
+import { PeriodoNav } from "@/components/periodo-nav";
 
 const MESES_CORTOS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 
-export default async function DashboardPage() {
-  const periodo = periodoActual();
-  const [movs, fuentes, deudas, aporte, tendenciaRaw, categorias] = await Promise.all([
-    getMovimientos(periodo),
-    getFuentes(),
-    getDeudas(),
-    getAporteActual(),
-    getTendenciaMensual(),
-    getCategorias(),
-  ]);
+function tasaMensualAhorro(ea: number): number {
+  return Math.pow(1 + ea / 100, 1 / 12) - 1;
+}
+
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ periodo?: string }>;
+}) {
+  const params = await searchParams;
+  const periodo = params.periodo ?? periodoActual();
+  const esMesActual = periodo === periodoActual();
+
+  const [movs, fuentes, deudas, aportesTodos, cuentas, tendenciaRaw, categorias] =
+    await Promise.all([
+      getMovimientos(periodo),
+      getFuentes(),
+      getDeudas(),
+      getAportes(),
+      getCuentas(),
+      getTendenciaMensual(),
+      getCategorias(),
+    ]);
 
   const ingresosMes = movs.filter((m) => m.tipo === "ingreso").reduce((s, m) => s + m.monto, 0);
   const gastosMes = movs.filter((m) => m.tipo === "gasto").reduce((s, m) => s + m.monto, 0);
   const saldo = ingresosMes - gastosMes;
   const totalDeudas = deudas.reduce((s, d) => s + d.saldoActual, 0);
   const ingresoFijo = fuentes.filter((f) => f.activa).reduce((s, f) => s + f.montoMensual, 0);
-  const aportePendiente = aporte?.estado === "pendiente";
 
-  // Tendencia: últimos 6 meses (incluye meses en cero)
-  const hoy = new Date();
+  const aporte = aportesTodos.find((a) => a.periodo === periodo) ?? null;
+  const aportePendiente = esMesActual && aporte?.estado === "pendiente";
+
+  const totalAhorros = cuentas.reduce((s, c) => s + c.saldo, 0);
+  const rendimientoMes = cuentas.reduce(
+    (s, c) => s + Math.round(c.saldo * tasaMensualAhorro(c.tasaEa)),
+    0
+  );
+
+  // Tendencia: 6 meses terminando en el periodo seleccionado
+  const [anioSel, mesSel] = periodo.split("-").map(Number);
   const tendencia: TendenciaPunto[] = [];
   for (let i = 5; i >= 0; i--) {
-    const d = new Date(hoy.getFullYear(), hoy.getMonth() - i, 1);
+    const d = new Date(anioSel, mesSel - 1 - i, 1);
     const p = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
     const ingresos = tendenciaRaw.find((r) => r.periodo === p && r.tipo === "ingreso")?.total ?? 0;
     const gastos = tendenciaRaw.find((r) => r.periodo === p && r.tipo === "gasto")?.total ?? 0;
     tendencia.push({ mes: MESES_CORTOS[d.getMonth()], ingresos, gastos });
   }
 
-  // Dona del mes actual (rollup a categoría raíz)
+  // Acumulado día a día del periodo
+  const diasMes = new Date(anioSel, mesSel, 0).getDate();
+  const ultimoDia = esMesActual ? Math.min(new Date().getDate(), diasMes) : diasMes;
+  const netoPorDia = new Map<number, number>();
+  for (const m of movs) {
+    const dia = parseInt(m.fecha.split("-")[2]);
+    const neto = m.tipo === "ingreso" ? m.monto : -m.monto;
+    netoPorDia.set(dia, (netoPorDia.get(dia) ?? 0) + neto);
+  }
+  const acumulado: PuntoAcumulado[] = [];
+  let running = 0;
+  for (let d = 1; d <= ultimoDia; d++) {
+    running += netoPorDia.get(d) ?? 0;
+    acumulado.push({ dia: d, saldo: running });
+  }
+
+  // Dona por categoría raíz
   const catMap = Object.fromEntries(categorias.map((c) => [c.id, c]));
   const porCategoria = new Map<string, DonutSlice>();
   for (const g of movs.filter((m) => m.tipo === "gasto")) {
@@ -57,21 +105,26 @@ export default async function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4 flex-wrap">
+      <div className="flex items-end justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-2xl font-semibold text-[var(--foreground)]">Dashboard</h1>
-          <p className="text-sm text-[var(--muted-foreground)] mt-1">{periodoLabel(periodo)}</p>
+          <p className="text-sm text-[var(--muted-foreground)] mt-1">
+            Tu panorama financiero
+          </p>
         </div>
-        {aportePendiente && (
-          <Link
-            href="/aportes"
-            className="flex items-center gap-2 bg-yellow-50 border border-yellow-200 text-yellow-800 rounded-lg px-3 py-2 text-sm hover:bg-yellow-100 transition-colors"
-          >
-            <AlertCircle size={15} />
-            <span>Aporte pendiente · <strong>{formatCOP(aporte!.total)}</strong></span>
-            <ArrowRight size={14} />
-          </Link>
-        )}
+        <div className="flex items-center gap-3">
+          {aportePendiente && (
+            <Link
+              href="/aportes"
+              className="flex items-center gap-2 bg-yellow-50 border border-yellow-200 text-yellow-800 rounded-lg px-3 py-2 text-sm hover:bg-yellow-100 transition-colors"
+            >
+              <AlertCircle size={15} />
+              <span>Aporte pendiente · <strong>{formatCOP(aporte!.total)}</strong></span>
+              <ArrowRight size={14} />
+            </Link>
+          )}
+          <PeriodoNav periodo={periodo} basePath="/" />
+        </div>
       </div>
 
       {/* Stats */}
@@ -79,11 +132,11 @@ export default async function DashboardPage() {
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
-              <TrendingUp size={14} /> Ingresos del mes
+              <TrendingUp size={14} /> Ingresos de {periodoLabel(periodo)}
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xl font-bold text-green-600">{formatCOP(ingresosMes)}</p>
+            <p className="text-xl font-bold text-green-600 tabular-nums">{formatCOP(ingresosMes)}</p>
             {ingresoFijo > 0 && ingresosMes === 0 && (
               <p className="text-xs text-[var(--muted-foreground)] mt-1">Fijo: {formatCOP(ingresoFijo)}</p>
             )}
@@ -93,13 +146,13 @@ export default async function DashboardPage() {
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
-              <ShoppingCart size={14} /> Gastos del mes
+              <ShoppingCart size={14} /> Gastos de {periodoLabel(periodo)}
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xl font-bold text-red-500">{formatCOP(gastosMes)}</p>
+            <p className="text-xl font-bold text-red-500 tabular-nums">{formatCOP(gastosMes)}</p>
             {saldo !== 0 && (
-              <p className={`text-xs mt-1 font-medium ${saldo >= 0 ? "text-green-600" : "text-red-500"}`}>
+              <p className={`text-xs mt-1 font-medium tabular-nums ${saldo >= 0 ? "text-green-600" : "text-red-500"}`}>
                 Saldo: {saldo >= 0 ? "+" : ""}{formatCOP(saldo)}
               </p>
             )}
@@ -109,46 +162,60 @@ export default async function DashboardPage() {
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
-              <CreditCard size={14} /> Total deudas
+              <PiggyBank size={14} /> Ahorros
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xl font-bold">{formatCOP(totalDeudas)}</p>
-            <p className="text-xs text-[var(--muted-foreground)] mt-1">
-              {deudas.length} activa{deudas.length !== 1 ? "s" : ""}
-            </p>
+            <p className="text-xl font-bold tabular-nums">{formatCOP(totalAhorros)}</p>
+            {rendimientoMes > 0 ? (
+              <p className="text-xs text-emerald-500 font-medium mt-1">+{formatCOP(rendimientoMes)}/mes</p>
+            ) : (
+              <Link href="/ahorros" className="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] mt-1 inline-block">
+                Registra tus cuentas →
+              </Link>
+            )}
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
-              <Shield size={14} /> Aporte del mes
+              <CreditCard size={14} /> Deudas
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xl font-bold">{aporte ? formatCOP(aporte.total) : "—"}</p>
-            {aporte && (
-              <Badge variant={aporte.estado === "pagado" ? "success" : "warning"} className="mt-1">
-                {aporte.estado === "pagado" ? "Registrado" : "Pendiente"}
-              </Badge>
-            )}
+            <p className="text-xl font-bold tabular-nums">{formatCOP(totalDeudas)}</p>
+            <p className="text-xs text-[var(--muted-foreground)] mt-1">
+              {deudas.length} activa{deudas.length !== 1 ? "s" : ""}
+            </p>
           </CardContent>
         </Card>
       </div>
 
-      {/* Gráficas */}
+      {/* Gráficas over time */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <Card>
           <CardHeader>
             <CardTitle>Ingresos vs gastos</CardTitle>
-            <CardDescription>Últimos 6 meses</CardDescription>
+            <CardDescription>6 meses hasta {periodoLabel(periodo)}</CardDescription>
           </CardHeader>
           <CardContent>
             <TendenciaChart data={tendencia} />
           </CardContent>
         </Card>
 
+        <Card>
+          <CardHeader>
+            <CardTitle>Cómo va el mes, día a día</CardTitle>
+            <CardDescription>Saldo acumulado (ingresos − gastos) de {periodoLabel(periodo)}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <AcumuladoChart data={movs.length > 0 ? acumulado : []} />
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <Card>
           <CardHeader>
             <CardTitle>Gasto por categoría</CardTitle>
@@ -158,20 +225,41 @@ export default async function DashboardPage() {
             <DonutGastos data={donutData} total={gastosMes} />
           </CardContent>
         </Card>
-      </div>
 
-      {fuentes.length === 0 && (
+        {/* Estado del aporte del periodo */}
         <Card>
           <CardHeader>
-            <CardTitle>Empieza registrando tus ingresos</CardTitle>
+            <CardTitle className="flex items-center gap-2">
+              <Shield size={16} className="text-indigo-400" /> Aporte de {periodoLabel(periodo)}
+            </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-[var(--muted-foreground)] text-sm">
-              Ve a <strong>Ingresos</strong> para registrar tu salario y bonos. Luka calculará automáticamente tus prestaciones sociales, el valor de tus aportes y tu saldo mensual disponible.
-            </p>
+            {aporte ? (
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-2xl font-bold tabular-nums">{formatCOP(aporte.total)}</p>
+                  <p className="text-xs text-[var(--muted-foreground)] mt-1">
+                    Salud {formatCOP(aporte.valorSalud)} · Pensión {formatCOP(aporte.valorPension)}
+                  </p>
+                </div>
+                <Badge variant={aporte.estado === "pagado" ? "success" : "warning"}>
+                  {aporte.estado === "pagado" ? "Registrado" : "Pendiente"}
+                </Badge>
+              </div>
+            ) : (
+              <p className="text-sm text-[var(--muted-foreground)]">
+                Sin aporte registrado para este mes.
+              </p>
+            )}
+            {fuentes.length === 0 && (
+              <p className="text-sm text-[var(--muted-foreground)] mt-4 border-t border-[var(--border)] pt-4">
+                Empieza en <Link href="/ingresos" className="underline font-medium">Ingresos</Link>:
+                registra tu salario y Luka calcula prestaciones, aportes y tu saldo disponible.
+              </p>
+            )}
           </CardContent>
         </Card>
-      )}
+      </div>
     </div>
   );
 }

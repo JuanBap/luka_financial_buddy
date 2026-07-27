@@ -1,10 +1,11 @@
 "use server";
 import { db } from "@/db";
-import { presupuestos, movimientos, categorias, fuentesIngreso, deudas } from "@/db/schema";
+import { presupuestos, movimientos, categorias, fuentesIngreso, deudas, aportes } from "@/db/schema";
 import { eq, and, gte, lte, sql } from "drizzle-orm";
 import { ensureDb } from "@/db/migrate";
 import { revalidatePath } from "next/cache";
-import { getAporteActual, generarAporte } from "./aportes";
+import { generarAporte } from "./aportes";
+import { periodoActual } from "@/lib/money";
 
 export async function getPresupuestos(periodo: string) {
   ensureDb();
@@ -54,8 +55,8 @@ export async function getResumenPlan(periodo: string): Promise<ResumenPlan> {
   const fuentes = db.select().from(fuentesIngreso).where(eq(fuentesIngreso.activa, true)).all();
   const ingresoFijo = fuentes.reduce((s, f) => s + f.montoMensual, 0);
 
-  let aporte = await getAporteActual();
-  if (!aporte && ingresoFijo > 0) {
+  let aporte = db.select().from(aportes).where(eq(aportes.periodo, periodo)).get() ?? null;
+  if (!aporte && ingresoFijo > 0 && periodo === periodoActual()) {
     try {
       aporte = await generarAporte(periodo);
     } catch {

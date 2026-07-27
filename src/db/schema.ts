@@ -102,6 +102,25 @@ export const aportes = sqliteTable("aportes", {
   movimientoId: integer("movimiento_id"),
 });
 
+export const cuentasAhorro = sqliteTable("cuentas_ahorro", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  nombre: text("nombre").notNull(),
+  entidad: text("entidad").notNull().default(""),
+  tasaEa: real("tasa_ea").notNull().default(0),
+  saldo: integer("saldo").notNull().default(0),
+  color: text("color").notNull().default("#8b5cf6"),
+  activa: integer("activa", { mode: "boolean" }).notNull().default(true),
+});
+
+export const movimientosAhorro = sqliteTable("movimientos_ahorro", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  cuentaId: integer("cuenta_id").notNull(),
+  fecha: text("fecha").notNull(),
+  tipo: text("tipo", { enum: ["deposito", "retiro"] }).notNull(),
+  monto: integer("monto").notNull(),
+  nota: text("nota"),
+});
+
 export type ConfigLegal = typeof configLegal.$inferSelect;
 export type Perfil = typeof perfil.$inferSelect;
 export type FuenteIngreso = typeof fuentesIngreso.$inferSelect;
@@ -111,3 +130,5 @@ export type Presupuesto = typeof presupuestos.$inferSelect;
 export type Deuda = typeof deudas.$inferSelect;
 export type PagoDeuda = typeof pagosDeuda.$inferSelect;
 export type Aporte = typeof aportes.$inferSelect;
+export type CuentaAhorro = typeof cuentasAhorro.$inferSelect;
+export type MovimientoAhorro = typeof movimientosAhorro.$inferSelect;

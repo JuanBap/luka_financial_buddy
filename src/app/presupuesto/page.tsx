@@ -3,18 +3,25 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { formatCOP, periodoActual, periodoLabel } from "@/lib/money";
 import { PresupuestoEditor, type CategoriaPlan } from "./presupuesto-editor";
 import { SankeyFlujo, type FlujoNodo, type FlujoLink } from "@/components/charts/sankey-flujo";
+import { PeriodoNav } from "@/components/periodo-nav";
 import { Wallet, Shield, CreditCard, PiggyBank } from "lucide-react";
 
 const NECESIDADES = new Set(["Vivienda", "Alimentación", "Transporte", "Salud", "Educación"]);
 
-export default async function PresupuestoPage() {
-  const periodo = periodoActual();
+export default async function PresupuestoPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ periodo?: string }>;
+}) {
+  const params = await searchParams;
+  const periodo = params.periodo ?? periodoActual();
+  const esMesActual = periodo === periodoActual();
   const plan = await getResumenPlan(periodo);
 
   const hoy = new Date();
   const [anio, mes] = periodo.split("-").map(Number);
   const diasMes = new Date(anio, mes, 0).getDate();
-  const diasTranscurridos = hoy.getDate();
+  const diasTranscurridos = esMesActual ? hoy.getDate() : diasMes;
 
   const items: CategoriaPlan[] = plan.categoriasRaiz.map((c) => ({
     ...c,
@@ -49,11 +56,14 @@ export default async function PresupuestoPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Presupuesto</h1>
-        <p className="text-sm text-[var(--muted-foreground)] mt-1">
-          Diseña el plan de {periodoLabel(periodo)} con sobres por categoría
-        </p>
+      <div className="flex items-end justify-between gap-4 flex-wrap">
+        <div>
+          <h1 className="text-2xl font-semibold">Presupuesto</h1>
+          <p className="text-sm text-[var(--muted-foreground)] mt-1">
+            Diseña el plan de {periodoLabel(periodo)} con sobres por categoría
+          </p>
+        </div>
+        <PeriodoNav periodo={periodo} basePath="/presupuesto" />
       </div>
 
       {/* Desglose del disponible */}
@@ -127,7 +137,7 @@ export default async function PresupuestoPage() {
             items={items}
             disponible={plan.disponible}
             periodo={periodo}
-            esMesActual={true}
+            esMesActual={esMesActual}
             diasTranscurridos={diasTranscurridos}
             diasMes={diasMes}
           />
