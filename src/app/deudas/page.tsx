@@ -3,6 +3,8 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { formatCOP } from "@/lib/money";
 import { DeudaForm } from "./deuda-form";
 import { DeudaCard } from "./deuda-card";
+import { PageHeader } from "@/components/page-header";
+import { CreditCard } from "lucide-react";
 
 export default async function DeudasPage() {
   const deudas = await getDeudas();
@@ -10,10 +12,12 @@ export default async function DeudasPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Deudas</h1>
-        <p className="text-sm text-[var(--muted-foreground)] mt-1">Saldos, pagos y simulador de amortización</p>
-      </div>
+      <PageHeader
+        icon={CreditCard}
+        tint="#f97316"
+        title="Deudas"
+        subtitle="Saldos, pagos y simulador de amortización"
+      />
 
       {deudas.length > 0 && (
         <Card>
@@ -27,9 +31,11 @@ export default async function DeudasPage() {
         </Card>
       )}
 
-      {deudas.map((deuda) => (
-        <DeudaCard key={deuda.id} deuda={deuda} />
-      ))}
+      <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4 items-start">
+        {deudas.map((deuda) => (
+          <DeudaCard key={deuda.id} deuda={deuda} />
+        ))}
+      </div>
 
       {deudas.length === 0 && (
         <Card>

@@ -8,6 +8,7 @@ import { FuenteRow } from "./fuente-row";
 import { ExtraForm } from "./extra-form";
 import { MovimientoRow } from "../gastos/movimiento-row";
 import { TrendingUp, Gift, PiggyBank, Percent, CalendarClock, Sparkles } from "lucide-react";
+import { PageHeader } from "@/components/page-header";
 
 const PALETA = ["#10b981", "#3b82f6", "#8b5cf6", "#f59e0b", "#ec4899", "#14b8a6"];
 
@@ -79,13 +80,15 @@ export default async function IngresosPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Ingresos</h1>
-        <p className="text-sm text-[var(--muted-foreground)] mt-1">Fuentes de ingreso y prestaciones sociales</p>
-      </div>
+      <PageHeader
+        icon={TrendingUp}
+        tint="#22c55e"
+        title="Ingresos"
+        subtitle="Fuentes de ingreso y prestaciones sociales"
+      />
 
       {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
@@ -240,7 +243,7 @@ export default async function IngresosPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-3">
               {calendario.map((item, i) => {
                 const Icono = item.icono;
                 const dias = diasFaltantes(item.fecha, hoy);

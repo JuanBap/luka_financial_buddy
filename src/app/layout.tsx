@@ -14,10 +14,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="es" suppressHydrationWarning>
       <body className={`${geist.variable} antialiased`}>
-        <div className="flex min-h-screen">
+        <div className="min-h-screen">
           <Sidebar />
-          <main className="ml-60 flex-1 min-h-screen bg-[var(--background)]">
-            <div className="max-w-6xl mx-auto p-8">
+          <main className="lg:ml-60 min-h-screen bg-[var(--background)]">
+            <div className="max-w-screen-2xl mx-auto p-4 sm:p-6 lg:p-8 2xl:px-12">
               {children}
             </div>
           </main>

@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { formatCOP, periodoActual, periodoLabel } from "@/lib/money";
 import { AporteAcciones } from "./aporte-acciones";
 import { Shield, AlertCircle, CheckCircle2, Info } from "lucide-react";
+import { PageHeader } from "@/components/page-header";
 
 export default async function AportesPage() {
   const periodo = periodoActual();
@@ -21,12 +22,12 @@ export default async function AportesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Aportes</h1>
-        <p className="text-sm text-[var(--muted-foreground)] mt-1">
-          {esEmpleado ? "Descuentos de nómina (contrato dependiente)" : "Planilla PILA mensual (independiente)"}
-        </p>
-      </div>
+      <PageHeader
+        icon={Shield}
+        tint="#6366f1"
+        title="Aportes"
+        subtitle={esEmpleado ? "Descuentos de nómina (contrato dependiente)" : "Planilla PILA mensual (independiente)"}
+      />
 
       {/* Banner explicativo para empleados */}
       {esEmpleado && (

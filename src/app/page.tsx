@@ -20,7 +20,10 @@ import { formatCOP, periodoActual, periodoLabel } from "@/lib/money";
 import { TendenciaChart, type TendenciaPunto } from "@/components/charts/tendencia-chart";
 import { DonutGastos, type DonutSlice } from "@/components/charts/donut-gastos";
 import { AcumuladoChart, type PuntoAcumulado } from "@/components/charts/acumulado-chart";
+import { Sparkline } from "@/components/charts/sparkline";
 import { PeriodoNav } from "@/components/periodo-nav";
+import { PageHeader } from "@/components/page-header";
+import { LayoutDashboard } from "lucide-react";
 
 const MESES_CORTOS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 
@@ -103,97 +106,139 @@ export default async function DashboardPage({
   }
   const donutData = [...porCategoria.values()].sort((a, b) => b.value - a.value);
 
+  // Series para sparklines
+  const sparkIngresos = tendencia.map((t) => t.ingresos);
+  const sparkGastos = tendencia.map((t) => t.gastos);
+  const sparkAhorros = Array.from({ length: 13 }, (_, k) =>
+    cuentas.reduce((s, c) => s + Math.round(c.saldo * Math.pow(1 + tasaMensualAhorro(c.tasaEa), k)), 0)
+  );
+  const totalOriginalDeudas = deudas.reduce((s, d) => s + d.montoOriginal, 0);
+  const pctPagadoDeudas =
+    totalOriginalDeudas > 0
+      ? Math.round(((totalOriginalDeudas - totalDeudas) / totalOriginalDeudas) * 100)
+      : 0;
+
   return (
     <div className="space-y-6">
-      <div className="flex items-end justify-between gap-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-semibold text-[var(--foreground)]">Dashboard</h1>
-          <p className="text-sm text-[var(--muted-foreground)] mt-1">
-            Tu panorama financiero
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          {aportePendiente && (
-            <Link
-              href="/aportes"
-              className="flex items-center gap-2 bg-yellow-50 border border-yellow-200 text-yellow-800 rounded-lg px-3 py-2 text-sm hover:bg-yellow-100 transition-colors"
-            >
-              <AlertCircle size={15} />
-              <span>Aporte pendiente · <strong>{formatCOP(aporte!.total)}</strong></span>
-              <ArrowRight size={14} />
-            </Link>
-          )}
-          <PeriodoNav periodo={periodo} basePath="/" />
-        </div>
-      </div>
+      <PageHeader
+        icon={LayoutDashboard}
+        tint="#8b5cf6"
+        title="Dashboard"
+        subtitle="Tu panorama financiero"
+      >
+        {aportePendiente && (
+          <Link
+            href="/aportes"
+            className="flex items-center gap-2 bg-yellow-50 border border-yellow-200 text-yellow-800 rounded-lg px-3 py-2 text-sm hover:bg-yellow-100 transition-colors"
+          >
+            <AlertCircle size={15} />
+            <span>Aporte pendiente · <strong>{formatCOP(aporte!.total)}</strong></span>
+            <ArrowRight size={14} />
+          </Link>
+        )}
+        <PeriodoNav periodo={periodo} basePath="/" />
+      </PageHeader>
 
-      {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Stats con mini-tendencias */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
-              <TrendingUp size={14} /> Ingresos de {periodoLabel(periodo)}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-xl font-bold text-green-600 tabular-nums">{formatCOP(ingresosMes)}</p>
-            {ingresoFijo > 0 && ingresosMes === 0 && (
-              <p className="text-xs text-[var(--muted-foreground)] mt-1">Fijo: {formatCOP(ingresoFijo)}</p>
-            )}
+          <CardContent className="pt-5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 mb-2">
+                  <div className="w-7 h-7 rounded-md flex items-center justify-center bg-green-500/10 shrink-0">
+                    <TrendingUp size={15} className="text-green-500" />
+                  </div>
+                  <span className="text-xs font-medium text-[var(--muted-foreground)] truncate">
+                    Ingresos · {periodoLabel(periodo)}
+                  </span>
+                </div>
+                <p className="text-xl font-bold text-green-600 tabular-nums">{formatCOP(ingresosMes)}</p>
+                {ingresoFijo > 0 && ingresosMes === 0 && (
+                  <p className="text-xs text-[var(--muted-foreground)] mt-1">Fijo: {formatCOP(ingresoFijo)}</p>
+                )}
+              </div>
+              <Sparkline data={sparkIngresos} color="#22c55e" width={84} height={38} />
+            </div>
           </CardContent>
         </Card>
 
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
-              <ShoppingCart size={14} /> Gastos de {periodoLabel(periodo)}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-xl font-bold text-red-500 tabular-nums">{formatCOP(gastosMes)}</p>
-            {saldo !== 0 && (
-              <p className={`text-xs mt-1 font-medium tabular-nums ${saldo >= 0 ? "text-green-600" : "text-red-500"}`}>
-                Saldo: {saldo >= 0 ? "+" : ""}{formatCOP(saldo)}
-              </p>
-            )}
+          <CardContent className="pt-5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 mb-2">
+                  <div className="w-7 h-7 rounded-md flex items-center justify-center bg-red-500/10 shrink-0">
+                    <ShoppingCart size={15} className="text-red-500" />
+                  </div>
+                  <span className="text-xs font-medium text-[var(--muted-foreground)] truncate">
+                    Gastos · {periodoLabel(periodo)}
+                  </span>
+                </div>
+                <p className="text-xl font-bold text-red-500 tabular-nums">{formatCOP(gastosMes)}</p>
+                {saldo !== 0 && (
+                  <p className={`text-xs mt-1 font-medium tabular-nums ${saldo >= 0 ? "text-green-600" : "text-red-500"}`}>
+                    Saldo: {saldo >= 0 ? "+" : ""}{formatCOP(saldo)}
+                  </p>
+                )}
+              </div>
+              <Sparkline data={sparkGastos} color="#ef4444" width={84} height={38} />
+            </div>
           </CardContent>
         </Card>
 
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
-              <PiggyBank size={14} /> Ahorros
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-xl font-bold tabular-nums">{formatCOP(totalAhorros)}</p>
-            {rendimientoMes > 0 ? (
-              <p className="text-xs text-emerald-500 font-medium mt-1">+{formatCOP(rendimientoMes)}/mes</p>
-            ) : (
-              <Link href="/ahorros" className="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] mt-1 inline-block">
-                Registra tus cuentas →
-              </Link>
-            )}
+          <CardContent className="pt-5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 mb-2">
+                  <div className="w-7 h-7 rounded-md flex items-center justify-center bg-emerald-500/10 shrink-0">
+                    <PiggyBank size={15} className="text-emerald-500" />
+                  </div>
+                  <span className="text-xs font-medium text-[var(--muted-foreground)] truncate">Ahorros</span>
+                </div>
+                <p className="text-xl font-bold tabular-nums">{formatCOP(totalAhorros)}</p>
+                {rendimientoMes > 0 ? (
+                  <p className="text-xs text-emerald-500 font-medium mt-1">+{formatCOP(rendimientoMes)}/mes</p>
+                ) : (
+                  <Link href="/ahorros" className="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] mt-1 inline-block">
+                    Registra tus cuentas →
+                  </Link>
+                )}
+              </div>
+              <Sparkline data={sparkAhorros} color="#10b981" width={84} height={38} />
+            </div>
           </CardContent>
         </Card>
 
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
-              <CreditCard size={14} /> Deudas
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
+          <CardContent className="pt-5">
+            <div className="flex items-center gap-2 mb-2">
+              <div className="w-7 h-7 rounded-md flex items-center justify-center bg-orange-500/10 shrink-0">
+                <CreditCard size={15} className="text-orange-500" />
+              </div>
+              <span className="text-xs font-medium text-[var(--muted-foreground)] truncate">
+                Deudas · {deudas.length} activa{deudas.length !== 1 ? "s" : ""}
+              </span>
+            </div>
             <p className="text-xl font-bold tabular-nums">{formatCOP(totalDeudas)}</p>
-            <p className="text-xs text-[var(--muted-foreground)] mt-1">
-              {deudas.length} activa{deudas.length !== 1 ? "s" : ""}
-            </p>
+            {totalOriginalDeudas > 0 && (
+              <div className="mt-2">
+                <div className="w-full bg-[var(--muted)] rounded-full h-1.5">
+                  <div
+                    className="h-1.5 rounded-full bg-orange-400 transition-all"
+                    style={{ width: `${pctPagadoDeudas}%` }}
+                  />
+                </div>
+                <p className="text-[11px] text-[var(--muted-foreground)] mt-1">{pctPagadoDeudas}% pagado</p>
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
 
       {/* Gráficas over time */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4 items-start">
         <Card>
           <CardHeader>
             <CardTitle>Ingresos vs gastos</CardTitle>
@@ -213,10 +258,8 @@ export default async function DashboardPage({
             <AcumuladoChart data={movs.length > 0 ? acumulado : []} />
           </CardContent>
         </Card>
-      </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-        <Card>
+        <Card className="lg:col-span-2 2xl:col-span-1">
           <CardHeader>
             <CardTitle>Gasto por categoría</CardTitle>
             <CardDescription>{periodoLabel(periodo)}</CardDescription>
@@ -225,7 +268,9 @@ export default async function DashboardPage({
             <DonutGastos data={donutData} total={gastosMes} />
           </CardContent>
         </Card>
+      </div>
 
+      <div className="grid grid-cols-1 gap-4 items-start">
         {/* Estado del aporte del periodo */}
         <Card>
           <CardHeader>

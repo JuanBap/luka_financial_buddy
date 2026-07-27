@@ -4,7 +4,8 @@ import { formatCOP, periodoActual, periodoLabel } from "@/lib/money";
 import { PresupuestoEditor, type CategoriaPlan } from "./presupuesto-editor";
 import { SankeyFlujo, type FlujoNodo, type FlujoLink } from "@/components/charts/sankey-flujo";
 import { PeriodoNav } from "@/components/periodo-nav";
-import { Wallet, Shield, CreditCard, PiggyBank } from "lucide-react";
+import { PageHeader } from "@/components/page-header";
+import { Wallet, Shield, CreditCard, PiggyBank, Target } from "lucide-react";
 
 const NECESIDADES = new Set(["Vivienda", "Alimentación", "Transporte", "Salud", "Educación"]);
 
@@ -56,18 +57,17 @@ export default async function PresupuestoPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-end justify-between gap-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-semibold">Presupuesto</h1>
-          <p className="text-sm text-[var(--muted-foreground)] mt-1">
-            Diseña el plan de {periodoLabel(periodo)} con sobres por categoría
-          </p>
-        </div>
+      <PageHeader
+        icon={Target}
+        tint="#0ea5e9"
+        title="Presupuesto"
+        subtitle={`Diseña el plan de ${periodoLabel(periodo)} con sobres por categoría`}
+      >
         <PeriodoNav periodo={periodo} basePath="/presupuesto" />
-      </div>
+      </PageHeader>
 
       {/* Desglose del disponible */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">

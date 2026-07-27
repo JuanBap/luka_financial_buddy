@@ -5,6 +5,7 @@ import { MovimientoForm } from "./movimiento-form";
 import { MovimientoRow } from "./movimiento-row";
 import { DonutGastos, type DonutSlice } from "@/components/charts/donut-gastos";
 import { PeriodoNav } from "@/components/periodo-nav";
+import { PageHeader } from "@/components/page-header";
 import { ShoppingCart, TrendingUp, Receipt, CalendarDays } from "lucide-react";
 import type { Movimiento } from "@/db/schema";
 
@@ -67,17 +68,17 @@ export default async function GastosPage({
 
   return (
     <div className="space-y-6">
-      {/* Header con navegación de mes */}
-      <div className="flex items-end justify-between gap-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-semibold">Gastos</h1>
-          <p className="text-sm text-[var(--muted-foreground)] mt-1">Movimientos y distribución por categoría</p>
-        </div>
+      <PageHeader
+        icon={ShoppingCart}
+        tint="#ef4444"
+        title="Gastos"
+        subtitle="Movimientos y distribución por categoría"
+      >
         <PeriodoNav periodo={periodo} basePath="/gastos" />
-      </div>
+      </PageHeader>
 
       {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">

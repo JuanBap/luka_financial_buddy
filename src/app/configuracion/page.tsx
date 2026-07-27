@@ -2,16 +2,20 @@ import { getConfigLegal, getPerfil } from "@/server/configuracion";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { PerfilForm } from "./perfil-form";
 import { ConfigLegalForm } from "./config-legal-form";
+import { PageHeader } from "@/components/page-header";
+import { Settings } from "lucide-react";
 
 export default async function ConfiguracionPage() {
   const [config, perfilData] = await Promise.all([getConfigLegal(), getPerfil()]);
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Configuración</h1>
-        <p className="text-sm text-[var(--muted-foreground)] mt-1">Perfil y valores legales</p>
-      </div>
+      <PageHeader
+        icon={Settings}
+        tint="#64748b"
+        title="Configuración"
+        subtitle="Perfil y valores legales"
+      />
 
       <Card>
         <CardHeader>
