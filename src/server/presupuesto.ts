@@ -1,9 +1,10 @@
 "use server";
 import { db } from "@/db";
-import { presupuestos, movimientos, categorias } from "@/db/schema";
+import { presupuestos, movimientos, categorias, fuentesIngreso, deudas } from "@/db/schema";
 import { eq, and, gte, lte, sql } from "drizzle-orm";
 import { ensureDb } from "@/db/migrate";
 import { revalidatePath } from "next/cache";
+import { getAporteActual, generarAporte } from "./aportes";
 
 export async function getPresupuestos(periodo: string) {
   ensureDb();
@@ -32,27 +33,135 @@ export async function getGastoPorCategoria(periodo: string) {
     .all();
 }
 
+export interface ResumenPlan {
+  ingresoFijo: number;
+  aporteTotal: number;
+  cuotasDeudas: number;
+  disponible: number;
+  categoriasRaiz: {
+    id: number;
+    nombre: string;
+    color: string;
+    gastado: number;
+    promedio3m: number;
+    presupuesto: number;
+  }[];
+}
+
+export async function getResumenPlan(periodo: string): Promise<ResumenPlan> {
+  ensureDb();
+
+  const fuentes = db.select().from(fuentesIngreso).where(eq(fuentesIngreso.activa, true)).all();
+  const ingresoFijo = fuentes.reduce((s, f) => s + f.montoMensual, 0);
+
+  let aporte = await getAporteActual();
+  if (!aporte && ingresoFijo > 0) {
+    try {
+      aporte = await generarAporte(periodo);
+    } catch {
+      aporte = null;
+    }
+  }
+  const aporteTotal = aporte?.total ?? 0;
+
+  const deudasActivas = db.select().from(deudas).where(eq(deudas.activa, true)).all();
+  const cuotasDeudas = deudasActivas.reduce((s, d) => s + d.cuotaMinima, 0);
+
+  const cats = db.select().from(categorias).all();
+  const catMap = new Map(cats.map((c) => [c.id, c]));
+  const raices = cats.filter(
+    (c) => !c.padreId && c.nombre !== "Deudas" && c.nombre !== "Aportes"
+  );
+
+  // Gasto del periodo con rollup a raíz
+  const gastoRows = await getGastoPorCategoria(periodo);
+  const gastadoPorRaiz = new Map<number, number>();
+  for (const row of gastoRows) {
+    if (!row.categoriaId) continue;
+    const cat = catMap.get(row.categoriaId);
+    if (!cat) continue;
+    const raizId = cat.padreId ?? cat.id;
+    gastadoPorRaiz.set(raizId, (gastadoPorRaiz.get(raizId) ?? 0) + row.total);
+  }
+
+  // Promedio mensual de los últimos 90 días (rollup a raíz)
+  const hoy = new Date();
+  const hace90 = new Date(hoy.getTime() - 90 * 24 * 60 * 60 * 1000);
+  const desde90 = hace90.toISOString().split("T")[0];
+  const histRows = db
+    .select({
+      categoriaId: movimientos.categoriaId,
+      total: sql<number>`sum(${movimientos.monto})`,
+    })
+    .from(movimientos)
+    .where(and(eq(movimientos.tipo, "gasto"), gte(movimientos.fecha, desde90)))
+    .groupBy(movimientos.categoriaId)
+    .all();
+  const promedioPorRaiz = new Map<number, number>();
+  for (const row of histRows) {
+    if (!row.categoriaId) continue;
+    const cat = catMap.get(row.categoriaId);
+    if (!cat) continue;
+    const raizId = cat.padreId ?? cat.id;
+    promedioPorRaiz.set(raizId, (promedioPorRaiz.get(raizId) ?? 0) + row.total);
+  }
+
+  const presupuestosRows = db
+    .select()
+    .from(presupuestos)
+    .where(eq(presupuestos.periodo, periodo))
+    .all();
+  const presMap = new Map(presupuestosRows.map((p) => [p.categoriaId, p.monto]));
+
+  return {
+    ingresoFijo,
+    aporteTotal,
+    cuotasDeudas,
+    disponible: ingresoFijo - aporteTotal - cuotasDeudas,
+    categoriasRaiz: raices.map((c) => ({
+      id: c.id,
+      nombre: c.nombre,
+      color: c.color,
+      gastado: gastadoPorRaiz.get(c.id) ?? 0,
+      promedio3m: Math.round((promedioPorRaiz.get(c.id) ?? 0) / 3),
+      presupuesto: presMap.get(c.id) ?? 0,
+    })),
+  };
+}
+
+export async function guardarPresupuestos(
+  periodo: string,
+  items: { categoriaId: number; monto: number }[]
+) {
+  ensureDb();
+  for (const item of items) {
+    const existing = db
+      .select()
+      .from(presupuestos)
+      .where(
+        and(
+          eq(presupuestos.categoriaId, item.categoriaId),
+          eq(presupuestos.periodo, periodo)
+        )
+      )
+      .get();
+
+    if (item.monto <= 0) {
+      if (existing) db.delete(presupuestos).where(eq(presupuestos.id, existing.id)).run();
+    } else if (existing) {
+      db.update(presupuestos).set({ monto: item.monto }).where(eq(presupuestos.id, existing.id)).run();
+    } else {
+      db.insert(presupuestos).values({ ...item, periodo }).run();
+    }
+  }
+  revalidatePath("/presupuesto");
+  revalidatePath("/");
+}
+
 export async function upsertPresupuesto(data: {
   categoriaId: number;
   periodo: string;
   monto: number;
 }) {
-  ensureDb();
-  const existing = db
-    .select()
-    .from(presupuestos)
-    .where(
-      and(
-        eq(presupuestos.categoriaId, data.categoriaId),
-        eq(presupuestos.periodo, data.periodo)
-      )
-    )
-    .get();
-
-  if (existing) {
-    db.update(presupuestos).set({ monto: data.monto }).where(eq(presupuestos.id, existing.id)).run();
-  } else {
-    db.insert(presupuestos).values(data).run();
-  }
-  revalidatePath("/presupuesto");
+  await guardarPresupuestos(data.periodo, [{ categoriaId: data.categoriaId, monto: data.monto }]);
 }
