@@ -159,7 +159,7 @@ export default async function RecibosPage() {
           ) : (
             <div className="divide-y divide-[var(--border)]">
               {facturas.map((f) => (
-                <FacturaRow key={f.id} factura={f} />
+                <FacturaRow key={f.id} factura={f} categorias={categorias} />
               ))}
             </div>
           )}

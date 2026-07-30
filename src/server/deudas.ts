@@ -41,6 +41,25 @@ export async function crearDeuda(data: {
   revalidatePath("/");
 }
 
+export async function actualizarDeuda(
+  id: number,
+  data: {
+    nombre: string;
+    montoOriginal: number;
+    saldoActual: number;
+    tasaValor: number;
+    tasaTipo: "EA" | "MV" | "NAMV";
+    cuotaMinima: number;
+    diaPago: number;
+  }
+) {
+  ensureDb();
+  db.update(deudas).set(data).where(eq(deudas.id, id)).run();
+  revalidatePath("/deudas");
+  revalidatePath("/presupuesto");
+  revalidatePath("/");
+}
+
 export async function registrarPago(data: {
   deudaId: number;
   monto: number;

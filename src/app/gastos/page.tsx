@@ -190,6 +190,7 @@ export default async function GastosPage({
                           key={m.id}
                           movimiento={m}
                           categoria={m.categoriaId ? catMap[m.categoriaId] : undefined}
+                          categorias={categorias}
                         />
                       ))}
                     </div>

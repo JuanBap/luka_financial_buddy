@@ -49,6 +49,25 @@ export async function crearMovimiento(data: {
   revalidatePath("/");
 }
 
+export async function actualizarMovimiento(
+  id: number,
+  data: {
+    fecha: string;
+    tipo: "ingreso" | "gasto";
+    monto: number;
+    categoriaId?: number | null;
+    nota?: string | null;
+  }
+) {
+  ensureDb();
+  db.update(movimientos).set(data).where(eq(movimientos.id, id)).run();
+  revalidatePath("/gastos");
+  revalidatePath("/gastos/semanal");
+  revalidatePath("/ingresos");
+  revalidatePath("/presupuesto");
+  revalidatePath("/");
+}
+
 export async function eliminarMovimiento(id: number) {
   ensureDb();
   db.delete(movimientos).where(eq(movimientos.id, id)).run();

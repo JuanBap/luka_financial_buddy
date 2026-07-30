@@ -29,6 +29,25 @@ export async function crearFactura(data: {
   revalidatePath("/");
 }
 
+export async function actualizarFactura(
+  id: number,
+  data: {
+    nombre: string;
+    categoriaId: number | null;
+    frecuenciaMeses: number;
+    mesReferencia: string;
+    diaVencimiento: number;
+    montoEstimado: number;
+    compartida: boolean;
+    pctMiParte: number;
+  }
+) {
+  ensureDb();
+  db.update(facturas).set(data).where(eq(facturas.id, id)).run();
+  revalidatePath("/recibos");
+  revalidatePath("/");
+}
+
 export async function archivarFactura(id: number) {
   ensureDb();
   db.update(facturas).set({ activa: false }).where(eq(facturas.id, id)).run();

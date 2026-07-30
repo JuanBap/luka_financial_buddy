@@ -1,5 +1,5 @@
 import { getFuentes } from "@/server/ingresos";
-import { getMovimientos } from "@/server/gastos";
+import { getMovimientos, getCategorias } from "@/server/gastos";
 import { formatCOP, periodoActual, periodoLabel } from "@/lib/money";
 import { calcularPrestaciones } from "@/lib/engine/prestaciones";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -30,7 +30,7 @@ function diasFaltantes(d: Date, hoy: Date): number {
 
 export default async function IngresosPage() {
   const periodo = periodoActual();
-  const [fuentes, movsMes] = await Promise.all([getFuentes(), getMovimientos(periodo)]);
+  const [fuentes, movsMes, categorias] = await Promise.all([getFuentes(), getMovimientos(periodo), getCategorias()]);
   const extras = movsMes.filter((m) => m.tipo === "ingreso");
   const totalExtras = extras.reduce((s, m) => s + m.monto, 0);
   const activas = fuentes.filter((f) => f.activa);
@@ -223,7 +223,7 @@ export default async function IngresosPage() {
           {extras.length > 0 && (
             <div className="divide-y divide-[var(--border)] border-t border-[var(--border)] pt-1">
               {extras.map((m) => (
-                <MovimientoRow key={m.id} movimiento={m} />
+                <MovimientoRow key={m.id} movimiento={m} categorias={categorias} />
               ))}
             </div>
           )}

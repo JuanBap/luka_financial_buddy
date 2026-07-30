@@ -25,7 +25,14 @@ export async function crearFuente(data: {
 
 export async function actualizarFuente(
   id: number,
-  data: { nombre?: string; montoMensual?: number; incluyeEnIbc?: boolean; activa?: boolean }
+  data: {
+    nombre?: string;
+    tipo?: "salarial" | "bono" | "otro";
+    montoMensual?: number;
+    incluyeEnIbc?: boolean;
+    fechaInicio?: string;
+    activa?: boolean;
+  }
 ) {
   ensureDb();
   db.update(fuentesIngreso).set(data).where(eq(fuentesIngreso.id, id)).run();

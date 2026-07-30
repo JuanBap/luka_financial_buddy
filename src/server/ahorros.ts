@@ -71,6 +71,16 @@ export async function registrarMovimientoAhorro(data: {
   revalidatePath("/");
 }
 
+export async function actualizarCuenta(
+  id: number,
+  data: { nombre: string; entidad: string; tasaEa: number; saldo: number; color: string }
+) {
+  ensureDb();
+  db.update(cuentasAhorro).set(data).where(eq(cuentasAhorro.id, id)).run();
+  revalidatePath("/ahorros");
+  revalidatePath("/");
+}
+
 export async function archivarCuenta(id: number) {
   ensureDb();
   db.update(cuentasAhorro).set({ activa: false }).where(eq(cuentasAhorro.id, id)).run();

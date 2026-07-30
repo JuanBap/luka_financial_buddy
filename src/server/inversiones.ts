@@ -24,6 +24,16 @@ export async function crearCompraUsd(data: {
   revalidatePath("/ahorros");
 }
 
+export async function actualizarCompraUsd(
+  id: number,
+  data: { fecha: string; cantidadUsd: number; trmCompra: number; nota?: string | null }
+) {
+  ensureDb();
+  db.update(comprasUsd).set(data).where(eq(comprasUsd.id, id)).run();
+  revalidatePath("/ahorros/dolares");
+  revalidatePath("/ahorros");
+}
+
 export async function eliminarCompraUsd(id: number) {
   ensureDb();
   db.delete(comprasUsd).where(eq(comprasUsd.id, id)).run();
@@ -80,6 +90,16 @@ export async function crearCompraAccion(data: {
     nota: data.nota ?? null,
   }).run();
 
+  revalidatePath("/ahorros/acciones");
+  revalidatePath("/ahorros");
+}
+
+export async function actualizarCompraAccion(
+  id: number,
+  data: { fecha: string; cantidad: number; precioCompra: number; nota?: string | null }
+) {
+  ensureDb();
+  db.update(comprasAccion).set(data).where(eq(comprasAccion.id, id)).run();
   revalidatePath("/ahorros/acciones");
   revalidatePath("/ahorros");
 }

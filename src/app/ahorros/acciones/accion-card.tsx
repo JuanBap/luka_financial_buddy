@@ -3,10 +3,114 @@ import { useState } from "react";
 import { Accion, CompraAccion } from "@/db/schema";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { eliminarCompraAccion, archivarAccion } from "@/server/inversiones";
-import { ChevronDown, ChevronUp, Trash2, TrendingUp, TrendingDown, LineChart } from "lucide-react";
+import { eliminarCompraAccion, archivarAccion, actualizarCompraAccion } from "@/server/inversiones";
+import { ChevronDown, ChevronUp, Trash2, Pencil, TrendingUp, TrendingDown, LineChart, Check, X } from "lucide-react";
 import { useRouter } from "next/navigation";
+
+function CompraAccionRow({ compra, simbolo }: { compra: CompraAccion; simbolo: string }) {
+  const router = useRouter();
+  const [editando, setEditando] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [fecha, setFecha] = useState(compra.fecha);
+  const [cantidadRaw, setCantidadRaw] = useState(String(compra.cantidad));
+  const [precioRaw, setPrecioRaw] = useState(String(compra.precioCompra));
+  const [nota, setNota] = useState(compra.nota ?? "");
+
+  async function guardar() {
+    setLoading(true);
+    await actualizarCompraAccion(compra.id, {
+      fecha,
+      cantidad: parseFloat(cantidadRaw) || 0,
+      precioCompra: parseFloat(precioRaw) || 0,
+      nota: nota || null,
+    });
+    router.refresh();
+    setLoading(false);
+    setEditando(false);
+  }
+
+  function cancelar() {
+    setFecha(compra.fecha);
+    setCantidadRaw(String(compra.cantidad));
+    setPrecioRaw(String(compra.precioCompra));
+    setNota(compra.nota ?? "");
+    setEditando(false);
+  }
+
+  if (editando) {
+    return (
+      <div className="py-2.5 space-y-2">
+        <div className="grid grid-cols-2 gap-2">
+          <Input
+            type="number"
+            step="0.0001"
+            value={cantidadRaw}
+            onChange={(e) => setCantidadRaw(e.target.value)}
+            className="h-8 text-xs"
+            aria-label="Cantidad"
+          />
+          <Input
+            type="number"
+            step="0.01"
+            value={precioRaw}
+            onChange={(e) => setPrecioRaw(e.target.value)}
+            className="h-8 text-xs"
+            aria-label="Precio de compra"
+          />
+          <Input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className="h-8 text-xs" />
+          <Input value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Nota" className="h-8 text-xs" />
+        </div>
+        <div className="flex gap-1.5">
+          <Button size="sm" className="h-7 text-xs" onClick={guardar} disabled={loading}>
+            <Check size={12} className="mr-1" /> Guardar
+          </Button>
+          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={cancelar}>
+            <X size={12} className="mr-1" /> Cancelar
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex items-center justify-between py-2.5 text-sm group">
+      <div className="min-w-0">
+        <p className="tabular-nums">
+          {compra.cantidad} acc. a {simbolo} {compra.precioCompra.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+        </p>
+        <p className="text-xs text-[var(--muted-foreground)]">
+          {compra.fecha}
+          {compra.nota && ` · ${compra.nota}`}
+        </p>
+      </div>
+      <div className="flex items-center gap-1 shrink-0">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 text-[var(--muted-foreground)] hover:text-[var(--foreground)] opacity-0 group-hover:opacity-100 transition-opacity"
+          onClick={() => setEditando(true)}
+          aria-label="Editar compra"
+        >
+          <Pencil size={13} />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 text-[var(--muted-foreground)] hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"
+          onClick={async () => {
+            await eliminarCompraAccion(compra.id);
+            router.refresh();
+          }}
+          aria-label="Eliminar compra"
+        >
+          <Trash2 size={13} />
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 export function AccionCard({
   accion,
@@ -105,28 +209,7 @@ export function AccionCard({
         {open && (
           <div className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] px-3">
             {compras.map((c) => (
-              <div key={c.id} className="flex items-center justify-between py-2.5 text-sm">
-                <div className="min-w-0">
-                  <p className="tabular-nums">
-                    {c.cantidad} acc. a {simbolo} {c.precioCompra.toLocaleString("en-US", { minimumFractionDigits: 2 })}
-                  </p>
-                  <p className="text-xs text-[var(--muted-foreground)]">
-                    {c.fecha}
-                    {c.nota && ` · ${c.nota}`}
-                  </p>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7 text-[var(--muted-foreground)] hover:text-red-500 shrink-0"
-                  onClick={async () => {
-                    await eliminarCompraAccion(c.id);
-                    router.refresh();
-                  }}
-                >
-                  <Trash2 size={13} />
-                </Button>
-              </div>
+              <CompraAccionRow key={c.id} compra={c} simbolo={simbolo} />
             ))}
           </div>
         )}

@@ -5,19 +5,30 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { formatCOP, parseCOP, hoyISO } from "@/lib/money";
 import { simularAmortizacion } from "@/lib/engine/amortizacion";
-import { registrarPago, eliminarDeuda } from "@/server/deudas";
-import { ChevronDown, ChevronUp, Trash2, TrendingDown } from "lucide-react";
+import { registrarPago, eliminarDeuda, actualizarDeuda } from "@/server/deudas";
+import { ChevronDown, ChevronUp, Trash2, Pencil, TrendingDown, Check, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 export function DeudaCard({ deuda }: { deuda: Deuda }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [editando, setEditando] = useState(false);
+  const [loadingEdit, setLoadingEdit] = useState(false);
   const [abonoExtra, setAbonoExtra] = useState("");
   const [pagoRaw, setPagoRaw] = useState("");
   const [loadingPago, setLoadingPago] = useState(false);
+
+  const [nombre, setNombre] = useState(deuda.nombre);
+  const [montoOriginalRaw, setMontoOriginalRaw] = useState(formatCOP(deuda.montoOriginal));
+  const [saldoActualRaw, setSaldoActualRaw] = useState(formatCOP(deuda.saldoActual));
+  const [tasaValor, setTasaValor] = useState(String(deuda.tasaValor));
+  const [tasaTipo, setTasaTipo] = useState(deuda.tasaTipo);
+  const [cuotaMinimaRaw, setCuotaMinimaRaw] = useState(formatCOP(deuda.cuotaMinima));
+  const [diaPago, setDiaPago] = useState(String(deuda.diaPago));
 
   const pct = Math.round((1 - deuda.saldoActual / deuda.montoOriginal) * 100);
 
@@ -44,26 +55,140 @@ export function DeudaCard({ deuda }: { deuda: Deuda }) {
     setLoadingPago(false);
   }
 
+  async function guardarEdicion() {
+    setLoadingEdit(true);
+    await actualizarDeuda(deuda.id, {
+      nombre,
+      montoOriginal: parseCOP(montoOriginalRaw),
+      saldoActual: parseCOP(saldoActualRaw),
+      tasaValor: parseFloat(tasaValor) || 0,
+      tasaTipo,
+      cuotaMinima: parseCOP(cuotaMinimaRaw),
+      diaPago: parseInt(diaPago) || 1,
+    });
+    router.refresh();
+    setLoadingEdit(false);
+    setEditando(false);
+  }
+
+  function cancelarEdicion() {
+    setNombre(deuda.nombre);
+    setMontoOriginalRaw(formatCOP(deuda.montoOriginal));
+    setSaldoActualRaw(formatCOP(deuda.saldoActual));
+    setTasaValor(String(deuda.tasaValor));
+    setTasaTipo(deuda.tasaTipo);
+    setCuotaMinimaRaw(formatCOP(deuda.cuotaMinima));
+    setDiaPago(String(deuda.diaPago));
+    setEditando(false);
+  }
+
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex-1 min-w-0">
-            <CardTitle className="text-base">{deuda.nombre}</CardTitle>
-            <div className="flex items-center gap-2 mt-1">
-              <Badge variant="outline" className="text-xs">{deuda.tasaValor}% {deuda.tasaTipo}</Badge>
-              <span className="text-xs text-[var(--muted-foreground)]">día pago: {deuda.diaPago}</span>
+        {editando ? (
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="space-y-1 md:col-span-2">
+                <Label className="text-xs">Nombre</Label>
+                <Input value={nombre} onChange={(e) => setNombre(e.target.value)} className="h-9 text-sm" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Monto original</Label>
+                <Input
+                  value={montoOriginalRaw}
+                  onChange={(e) => {
+                    const v = parseCOP(e.target.value);
+                    setMontoOriginalRaw(v ? formatCOP(v) : e.target.value);
+                  }}
+                  className="h-9 text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Saldo actual</Label>
+                <Input
+                  value={saldoActualRaw}
+                  onChange={(e) => {
+                    const v = parseCOP(e.target.value);
+                    setSaldoActualRaw(v ? formatCOP(v) : e.target.value);
+                  }}
+                  className="h-9 text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Tasa (%)</Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={tasaValor}
+                  onChange={(e) => setTasaValor(e.target.value)}
+                  className="h-9 text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Tipo de tasa</Label>
+                <Select value={tasaTipo} onChange={(e) => setTasaTipo(e.target.value as typeof tasaTipo)} className="h-9 text-sm">
+                  <option value="EA">E.A.</option>
+                  <option value="MV">M.V.</option>
+                  <option value="NAMV">N.A.M.V.</option>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Cuota mínima</Label>
+                <Input
+                  value={cuotaMinimaRaw}
+                  onChange={(e) => {
+                    const v = parseCOP(e.target.value);
+                    setCuotaMinimaRaw(v ? formatCOP(v) : e.target.value);
+                  }}
+                  className="h-9 text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Día de pago</Label>
+                <Input type="number" min={1} max={31} value={diaPago} onChange={(e) => setDiaPago(e.target.value)} className="h-9 text-sm" />
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Button size="sm" onClick={guardarEdicion} disabled={loadingEdit}>
+                <Check size={14} className="mr-1" /> Guardar
+              </Button>
+              <Button size="sm" variant="ghost" onClick={cancelarEdicion}>
+                <X size={14} className="mr-1" /> Cancelar
+              </Button>
             </div>
           </div>
-          <div className="text-right shrink-0">
-            <p className="text-lg font-bold text-orange-500">{formatCOP(deuda.saldoActual)}</p>
-            <p className="text-xs text-[var(--muted-foreground)]">de {formatCOP(deuda.montoOriginal)} · {pct}% pagado</p>
-          </div>
-        </div>
-        {/* Barra de progreso */}
-        <div className="mt-3 w-full bg-[var(--muted)] rounded-full h-1.5">
-          <div className="h-1.5 rounded-full bg-orange-400 transition-all" style={{ width: `${pct}%` }} />
-        </div>
+        ) : (
+          <>
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex-1 min-w-0">
+                <CardTitle className="text-base">{deuda.nombre}</CardTitle>
+                <div className="flex items-center gap-2 mt-1">
+                  <Badge variant="outline" className="text-xs">{deuda.tasaValor}% {deuda.tasaTipo}</Badge>
+                  <span className="text-xs text-[var(--muted-foreground)]">día pago: {deuda.diaPago}</span>
+                </div>
+              </div>
+              <div className="flex items-start gap-2">
+                <div className="text-right shrink-0">
+                  <p className="text-lg font-bold text-orange-500">{formatCOP(deuda.saldoActual)}</p>
+                  <p className="text-xs text-[var(--muted-foreground)]">de {formatCOP(deuda.montoOriginal)} · {pct}% pagado</p>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="text-[var(--muted-foreground)] hover:text-[var(--foreground)] shrink-0"
+                  onClick={() => setEditando(true)}
+                  aria-label="Editar deuda"
+                >
+                  <Pencil size={15} />
+                </Button>
+              </div>
+            </div>
+            {/* Barra de progreso */}
+            <div className="mt-3 w-full bg-[var(--muted)] rounded-full h-1.5">
+              <div className="h-1.5 rounded-full bg-orange-400 transition-all" style={{ width: `${pct}%` }} />
+            </div>
+          </>
+        )}
       </CardHeader>
 
       <CardContent>

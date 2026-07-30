@@ -284,6 +284,7 @@ export default async function GastosSemanalPage({
                           key={m.id}
                           movimiento={m}
                           categoria={m.categoriaId ? catMap[m.categoriaId] : undefined}
+                          categorias={categorias}
                         />
                       ))}
                     </div>
