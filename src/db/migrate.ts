@@ -142,6 +142,30 @@ export function ensureDb() {
     movimiento_id INTEGER
   )`);
 
+  db.run(sql`CREATE TABLE IF NOT EXISTS compras_usd (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha TEXT NOT NULL,
+    cantidad_usd REAL NOT NULL,
+    trm_compra REAL NOT NULL,
+    nota TEXT
+  )`);
+
+  db.run(sql`CREATE TABLE IF NOT EXISTS acciones (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticker TEXT NOT NULL,
+    nombre TEXT NOT NULL DEFAULT '',
+    activa INTEGER NOT NULL DEFAULT 1
+  )`);
+
+  db.run(sql`CREATE TABLE IF NOT EXISTS compras_accion (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    accion_id INTEGER NOT NULL,
+    fecha TEXT NOT NULL,
+    cantidad REAL NOT NULL,
+    precio_compra REAL NOT NULL,
+    nota TEXT
+  )`);
+
   // Seed config legal if empty
   const existingConfig = db.select().from(schema.configLegal).all();
   if (existingConfig.length === 0) {

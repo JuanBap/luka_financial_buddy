@@ -151,6 +151,32 @@ export const facturaPagos = sqliteTable("factura_pagos", {
   movimientoId: integer("movimiento_id"),
 });
 
+export const comprasUsd = sqliteTable("compras_usd", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  fecha: text("fecha").notNull(),
+  cantidadUsd: real("cantidad_usd").notNull(),
+  // TRM (COP por USD) vigente el día de la compra
+  trmCompra: real("trm_compra").notNull(),
+  nota: text("nota"),
+});
+
+export const acciones = sqliteTable("acciones", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  ticker: text("ticker").notNull(),
+  nombre: text("nombre").notNull().default(""),
+  activa: integer("activa", { mode: "boolean" }).notNull().default(true),
+});
+
+export const comprasAccion = sqliteTable("compras_accion", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  accionId: integer("accion_id").notNull(),
+  fecha: text("fecha").notNull(),
+  cantidad: real("cantidad").notNull(),
+  // Precio por acción en la moneda nativa del ticker (usualmente USD)
+  precioCompra: real("precio_compra").notNull(),
+  nota: text("nota"),
+});
+
 export type ConfigLegal = typeof configLegal.$inferSelect;
 export type Perfil = typeof perfil.$inferSelect;
 export type FuenteIngreso = typeof fuentesIngreso.$inferSelect;
@@ -164,3 +190,6 @@ export type CuentaAhorro = typeof cuentasAhorro.$inferSelect;
 export type MovimientoAhorro = typeof movimientosAhorro.$inferSelect;
 export type Factura = typeof facturas.$inferSelect;
 export type FacturaPago = typeof facturaPagos.$inferSelect;
+export type CompraUsd = typeof comprasUsd.$inferSelect;
+export type Accion = typeof acciones.$inferSelect;
+export type CompraAccion = typeof comprasAccion.$inferSelect;

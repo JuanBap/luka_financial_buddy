@@ -6,6 +6,7 @@ import { CuentaForm } from "./cuenta-form";
 import { ProyeccionAhorros } from "@/components/charts/proyeccion-ahorros";
 import { PiggyBank, TrendingUp, Award } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
+import { TabsVista } from "@/components/tabs-vista";
 
 function tasaMensual(ea: number): number {
   return Math.pow(1 + ea / 100, 1 / 12) - 1;
@@ -27,7 +28,16 @@ export default async function AhorrosPage() {
         tint="#10b981"
         title="Ahorros"
         subtitle="Dónde vive tu plata guardada y cuánto te rinde"
-      />
+      >
+        <TabsVista
+          activo="cuentas"
+          opciones={[
+            { value: "cuentas", label: "Cuentas", href: "/ahorros" },
+            { value: "dolares", label: "Dólares", href: "/ahorros/dolares" },
+            { value: "acciones", label: "Acciones", href: "/ahorros/acciones" },
+          ]}
+        />
+      </PageHeader>
 
       {/* Stats */}
       {cuentas.length > 0 && (
