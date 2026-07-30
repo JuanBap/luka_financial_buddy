@@ -6,6 +6,7 @@ import { MovimientoRow } from "./movimiento-row";
 import { DonutGastos, type DonutSlice } from "@/components/charts/donut-gastos";
 import { PeriodoNav } from "@/components/periodo-nav";
 import { PageHeader } from "@/components/page-header";
+import { TabsVista } from "@/components/tabs-vista";
 import { ShoppingCart, TrendingUp, Receipt, CalendarDays } from "lucide-react";
 import type { Movimiento } from "@/db/schema";
 
@@ -74,6 +75,13 @@ export default async function GastosPage({
         title="Gastos"
         subtitle="Movimientos y distribución por categoría"
       >
+        <TabsVista
+          activo="mensual"
+          opciones={[
+            { value: "mensual", label: "Mensual", href: "/gastos" },
+            { value: "semanal", label: "Semanal", href: "/gastos/semanal" },
+          ]}
+        />
         <PeriodoNav periodo={periodo} basePath="/gastos" />
       </PageHeader>
 

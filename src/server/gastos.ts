@@ -24,6 +24,16 @@ export async function getCategorias() {
   return db.select().from(categorias).all();
 }
 
+export async function getMovimientosRango(desde: string, hasta: string) {
+  ensureDb();
+  return db
+    .select()
+    .from(movimientos)
+    .where(and(gte(movimientos.fecha, desde), lte(movimientos.fecha, hasta)))
+    .orderBy(desc(movimientos.fecha))
+    .all();
+}
+
 export async function crearMovimiento(data: {
   fecha: string;
   tipo: "ingreso" | "gasto";
