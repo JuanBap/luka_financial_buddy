@@ -9,6 +9,7 @@ import {
   Target,
   PiggyBank,
   CreditCard,
+  Receipt,
   Shield,
   Settings,
 } from "lucide-react";
@@ -20,6 +21,7 @@ const navItems = [
   { href: "/presupuesto", label: "Presupuesto", icon: Target },
   { href: "/ahorros", label: "Ahorros", icon: PiggyBank },
   { href: "/deudas", label: "Deudas", icon: CreditCard },
+  { href: "/recibos", label: "Recibos", icon: Receipt },
   { href: "/aportes", label: "Aportes", icon: Shield },
   { href: "/configuracion", label: "Configuración", icon: Settings },
 ];

@@ -9,12 +9,14 @@ import {
   AlertCircle,
   ArrowRight,
   PiggyBank,
+  Receipt,
 } from "lucide-react";
 import { getMovimientos, getCategorias } from "@/server/gastos";
 import { getFuentes } from "@/server/ingresos";
 import { getDeudas } from "@/server/deudas";
 import { getAportes } from "@/server/aportes";
 import { getCuentas } from "@/server/ahorros";
+import { getFacturaPagosPeriodo } from "@/server/facturas";
 import { getTendenciaMensual } from "@/server/dashboard";
 import { formatCOP, periodoActual, periodoLabel } from "@/lib/money";
 import { TendenciaChart, type TendenciaPunto } from "@/components/charts/tendencia-chart";
@@ -40,7 +42,7 @@ export default async function DashboardPage({
   const periodo = params.periodo ?? periodoActual();
   const esMesActual = periodo === periodoActual();
 
-  const [movs, fuentes, deudas, aportesTodos, cuentas, tendenciaRaw, categorias] =
+  const [movs, fuentes, deudas, aportesTodos, cuentas, tendenciaRaw, categorias, recibosMes] =
     await Promise.all([
       getMovimientos(periodo),
       getFuentes(),
@@ -49,7 +51,11 @@ export default async function DashboardPage({
       getCuentas(),
       getTendenciaMensual(),
       getCategorias(),
+      esMesActual ? getFacturaPagosPeriodo(periodo) : Promise.resolve([]),
     ]);
+
+  const recibosPendientes = recibosMes.filter((r) => r.pago.estado === "pendiente");
+  const totalRecibosPendientes = recibosPendientes.reduce((s, r) => s + r.pago.montoMiParte, 0);
 
   const ingresosMes = movs.filter((m) => m.tipo === "ingreso").reduce((s, m) => s + m.monto, 0);
   const gastosMes = movs.filter((m) => m.tipo === "gasto").reduce((s, m) => s + m.monto, 0);
@@ -133,6 +139,19 @@ export default async function DashboardPage({
           >
             <AlertCircle size={15} />
             <span>Aporte pendiente · <strong>{formatCOP(aporte!.total)}</strong></span>
+            <ArrowRight size={14} />
+          </Link>
+        )}
+        {recibosPendientes.length > 0 && (
+          <Link
+            href="/recibos"
+            className="flex items-center gap-2 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-3 py-2 text-sm hover:bg-amber-100 transition-colors"
+          >
+            <Receipt size={15} />
+            <span>
+              {recibosPendientes.length} recibo{recibosPendientes.length !== 1 ? "s" : ""} pendiente
+              {recibosPendientes.length !== 1 ? "s" : ""} · <strong>{formatCOP(totalRecibosPendientes)}</strong>
+            </span>
             <ArrowRight size={14} />
           </Link>
         )}

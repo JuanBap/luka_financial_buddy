@@ -117,6 +117,31 @@ export function ensureDb() {
     nota TEXT
   )`);
 
+  db.run(sql`CREATE TABLE IF NOT EXISTS facturas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL,
+    categoria_id INTEGER,
+    frecuencia_meses INTEGER NOT NULL DEFAULT 1,
+    mes_referencia TEXT NOT NULL,
+    dia_vencimiento INTEGER NOT NULL DEFAULT 10,
+    monto_estimado INTEGER NOT NULL DEFAULT 0,
+    compartida INTEGER NOT NULL DEFAULT 0,
+    pct_mi_parte REAL NOT NULL DEFAULT 100,
+    activa INTEGER NOT NULL DEFAULT 1
+  )`);
+
+  db.run(sql`CREATE TABLE IF NOT EXISTS factura_pagos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    factura_id INTEGER NOT NULL,
+    periodo TEXT NOT NULL,
+    monto_total INTEGER NOT NULL,
+    monto_mi_parte INTEGER NOT NULL,
+    estado TEXT NOT NULL DEFAULT 'pendiente',
+    fecha_vencimiento TEXT NOT NULL,
+    fecha_pago TEXT,
+    movimiento_id INTEGER
+  )`);
+
   // Seed config legal if empty
   const existingConfig = db.select().from(schema.configLegal).all();
   if (existingConfig.length === 0) {

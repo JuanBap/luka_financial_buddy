@@ -121,6 +121,36 @@ export const movimientosAhorro = sqliteTable("movimientos_ahorro", {
   nota: text("nota"),
 });
 
+export const facturas = sqliteTable("facturas", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  nombre: text("nombre").notNull(),
+  categoriaId: integer("categoria_id"),
+  // 1 = mensual, 2 = bimestral, 3 = trimestral, etc.
+  frecuenciaMeses: integer("frecuencia_meses").notNull().default(1),
+  // Mes ancla ("YYYY-MM") que sí factura; define el ciclo junto con frecuenciaMeses
+  mesReferencia: text("mes_referencia").notNull(),
+  diaVencimiento: integer("dia_vencimiento").notNull().default(10),
+  montoEstimado: integer("monto_estimado").notNull().default(0),
+  compartida: integer("compartida", { mode: "boolean" }).notNull().default(false),
+  // % del total que le corresponde a él cuando la factura es compartida
+  pctMiParte: real("pct_mi_parte").notNull().default(100),
+  activa: integer("activa", { mode: "boolean" }).notNull().default(true),
+});
+
+export const facturaPagos = sqliteTable("factura_pagos", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  facturaId: integer("factura_id").notNull(),
+  periodo: text("periodo").notNull(),
+  montoTotal: integer("monto_total").notNull(),
+  montoMiParte: integer("monto_mi_parte").notNull(),
+  estado: text("estado", { enum: ["pendiente", "pagado"] })
+    .notNull()
+    .default("pendiente"),
+  fechaVencimiento: text("fecha_vencimiento").notNull(),
+  fechaPago: text("fecha_pago"),
+  movimientoId: integer("movimiento_id"),
+});
+
 export type ConfigLegal = typeof configLegal.$inferSelect;
 export type Perfil = typeof perfil.$inferSelect;
 export type FuenteIngreso = typeof fuentesIngreso.$inferSelect;
@@ -132,3 +162,5 @@ export type PagoDeuda = typeof pagosDeuda.$inferSelect;
 export type Aporte = typeof aportes.$inferSelect;
 export type CuentaAhorro = typeof cuentasAhorro.$inferSelect;
 export type MovimientoAhorro = typeof movimientosAhorro.$inferSelect;
+export type Factura = typeof facturas.$inferSelect;
+export type FacturaPago = typeof facturaPagos.$inferSelect;
