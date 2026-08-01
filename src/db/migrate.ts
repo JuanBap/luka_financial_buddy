@@ -26,8 +26,15 @@ export function ensureDb() {
     nombre TEXT NOT NULL,
     esquema_aportes TEXT NOT NULL DEFAULT 'independiente',
     dia_limite_planilla INTEGER NOT NULL DEFAULT 10,
-    nivel_riesgo_arl INTEGER NOT NULL DEFAULT 1
+    nivel_riesgo_arl INTEGER NOT NULL DEFAULT 1,
+    ingreso_neto_manual INTEGER NOT NULL DEFAULT 0
   )`);
+
+  // Migración ligera para bases de datos creadas antes de este campo
+  const columnasPerfil = db.all(sql`PRAGMA table_info(perfil)`) as { name: string }[];
+  if (!columnasPerfil.some((c) => c.name === "ingreso_neto_manual")) {
+    db.run(sql`ALTER TABLE perfil ADD COLUMN ingreso_neto_manual INTEGER NOT NULL DEFAULT 0`);
+  }
 
   db.run(sql`CREATE TABLE IF NOT EXISTS fuentes_ingreso (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

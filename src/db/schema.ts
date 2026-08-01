@@ -23,6 +23,10 @@ export const perfil = sqliteTable("perfil", {
     .default("independiente"),
   diaLimitePlanilla: integer("dia_limite_planilla").notNull().default(10),
   nivelRiesgoArl: integer("nivel_riesgo_arl").notNull().default(1),
+  // Si es > 0, reemplaza el cálculo automático (suma de fuentes) como
+  // ingreso disponible para presupuestar. Útil cuando el neto real
+  // (después de descuentos de nómina) difiere del bruto registrado.
+  ingresoNetoManual: integer("ingreso_neto_manual").notNull().default(0),
 });
 
 export const fuentesIngreso = sqliteTable("fuentes_ingreso", {

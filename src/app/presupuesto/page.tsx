@@ -40,7 +40,9 @@ export default async function PresupuestoPage({
       links.push({ source: 0, target: nodes.length - 1, value });
     };
 
-    agregar("Aportes", "#6366f1", plan.aporteTotal);
+    if (!plan.ingresoEsManual) {
+      agregar("Aportes", "#6366f1", plan.aporteTotal);
+    }
     agregar("Deudas (cuotas)", "#f97316", plan.cuotasDeudas);
 
     let asignadoTotal = 0;
@@ -71,11 +73,14 @@ export default async function PresupuestoPage({
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
-              <Wallet size={14} /> Ingreso fijo
+              <Wallet size={14} /> {plan.ingresoEsManual ? "Ingreso neto" : "Ingreso fijo"}
             </CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-xl font-bold tabular-nums">{formatCOP(plan.ingresoFijo)}</p>
+            {plan.ingresoEsManual && (
+              <p className="text-xs text-[var(--muted-foreground)] mt-1">definido manualmente</p>
+            )}
           </CardContent>
         </Card>
         <Card>
@@ -85,7 +90,14 @@ export default async function PresupuestoPage({
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xl font-bold tabular-nums text-indigo-400">−{formatCOP(plan.aporteTotal)}</p>
+            {plan.ingresoEsManual ? (
+              <>
+                <p className="text-xl font-bold tabular-nums text-[var(--muted-foreground)]">—</p>
+                <p className="text-xs text-[var(--muted-foreground)] mt-1">ya incluido en tu neto</p>
+              </>
+            ) : (
+              <p className="text-xl font-bold tabular-nums text-indigo-400">−{formatCOP(plan.aporteTotal)}</p>
+            )}
           </CardContent>
         </Card>
         <Card>

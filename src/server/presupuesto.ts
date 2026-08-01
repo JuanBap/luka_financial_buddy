@@ -1,6 +1,6 @@
 "use server";
 import { db } from "@/db";
-import { presupuestos, movimientos, categorias, fuentesIngreso, deudas, aportes } from "@/db/schema";
+import { presupuestos, movimientos, categorias, fuentesIngreso, deudas, aportes, perfil } from "@/db/schema";
 import { eq, and, gte, lte, sql } from "drizzle-orm";
 import { ensureDb } from "@/db/migrate";
 import { revalidatePath } from "next/cache";
@@ -36,6 +36,7 @@ export async function getGastoPorCategoria(periodo: string) {
 
 export interface ResumenPlan {
   ingresoFijo: number;
+  ingresoEsManual: boolean;
   aporteTotal: number;
   cuotasDeudas: number;
   disponible: number;
@@ -52,18 +53,27 @@ export interface ResumenPlan {
 export async function getResumenPlan(periodo: string): Promise<ResumenPlan> {
   ensureDb();
 
-  const fuentes = db.select().from(fuentesIngreso).where(eq(fuentesIngreso.activa, true)).all();
-  const ingresoFijo = fuentes.reduce((s, f) => s + f.montoMensual, 0);
+  const perfilData = db.select().from(perfil).get();
+  const ingresoManual = perfilData?.ingresoNetoManual ?? 0;
+  const ingresoEsManual = ingresoManual > 0;
 
-  let aporte = db.select().from(aportes).where(eq(aportes.periodo, periodo)).get() ?? null;
-  if (!aporte && ingresoFijo > 0 && periodo === periodoActual()) {
-    try {
-      aporte = await generarAporte(periodo);
-    } catch {
-      aporte = null;
+  const fuentes = db.select().from(fuentesIngreso).where(eq(fuentesIngreso.activa, true)).all();
+  const ingresoFijo = ingresoEsManual ? ingresoManual : fuentes.reduce((s, f) => s + f.montoMensual, 0);
+
+  // Si el ingreso es manual (neto), los aportes ya están descontados y no se
+  // vuelven a restar del disponible.
+  let aporteTotal = 0;
+  if (!ingresoEsManual) {
+    let aporte = db.select().from(aportes).where(eq(aportes.periodo, periodo)).get() ?? null;
+    if (!aporte && ingresoFijo > 0 && periodo === periodoActual()) {
+      try {
+        aporte = await generarAporte(periodo);
+      } catch {
+        aporte = null;
+      }
     }
+    aporteTotal = aporte?.total ?? 0;
   }
-  const aporteTotal = aporte?.total ?? 0;
 
   const deudasActivas = db.select().from(deudas).where(eq(deudas.activa, true)).all();
   const cuotasDeudas = deudasActivas.reduce((s, d) => s + d.cuotaMinima, 0);
@@ -116,6 +126,7 @@ export async function getResumenPlan(periodo: string): Promise<ResumenPlan> {
 
   return {
     ingresoFijo,
+    ingresoEsManual,
     aporteTotal,
     cuotasDeudas,
     disponible: ingresoFijo - aporteTotal - cuotasDeudas,

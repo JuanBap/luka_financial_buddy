@@ -17,6 +17,7 @@ import { getDeudas } from "@/server/deudas";
 import { getAportes } from "@/server/aportes";
 import { getCuentas } from "@/server/ahorros";
 import { getFacturaPagosPeriodo } from "@/server/facturas";
+import { getPerfil } from "@/server/configuracion";
 import { getTendenciaMensual } from "@/server/dashboard";
 import { formatCOP, periodoActual, periodoLabel } from "@/lib/money";
 import { TendenciaChart, type TendenciaPunto } from "@/components/charts/tendencia-chart";
@@ -42,7 +43,7 @@ export default async function DashboardPage({
   const periodo = params.periodo ?? periodoActual();
   const esMesActual = periodo === periodoActual();
 
-  const [movs, fuentes, deudas, aportesTodos, cuentas, tendenciaRaw, categorias, recibosMes] =
+  const [movs, fuentes, deudas, aportesTodos, cuentas, tendenciaRaw, categorias, recibosMes, perfilData] =
     await Promise.all([
       getMovimientos(periodo),
       getFuentes(),
@@ -52,6 +53,7 @@ export default async function DashboardPage({
       getTendenciaMensual(),
       getCategorias(),
       esMesActual ? getFacturaPagosPeriodo(periodo) : Promise.resolve([]),
+      getPerfil(),
     ]);
 
   const recibosPendientes = recibosMes.filter((r) => r.pago.estado === "pendiente");
@@ -61,7 +63,9 @@ export default async function DashboardPage({
   const gastosMes = movs.filter((m) => m.tipo === "gasto").reduce((s, m) => s + m.monto, 0);
   const saldo = ingresosMes - gastosMes;
   const totalDeudas = deudas.reduce((s, d) => s + d.saldoActual, 0);
-  const ingresoFijo = fuentes.filter((f) => f.activa).reduce((s, f) => s + f.montoMensual, 0);
+  const ingresoManual = perfilData?.ingresoNetoManual ?? 0;
+  const ingresoFijo =
+    ingresoManual > 0 ? ingresoManual : fuentes.filter((f) => f.activa).reduce((s, f) => s + f.montoMensual, 0);
 
   const aporte = aportesTodos.find((a) => a.periodo === periodo) ?? null;
   const aportePendiente = esMesActual && aporte?.estado === "pendiente";
@@ -174,7 +178,9 @@ export default async function DashboardPage({
                 </div>
                 <p className="text-xl font-bold text-green-600 tabular-nums">{formatCOP(ingresosMes)}</p>
                 {ingresoFijo > 0 && ingresosMes === 0 && (
-                  <p className="text-xs text-[var(--muted-foreground)] mt-1">Fijo: {formatCOP(ingresoFijo)}</p>
+                  <p className="text-xs text-[var(--muted-foreground)] mt-1">
+                    {ingresoManual > 0 ? "Neto" : "Fijo"}: {formatCOP(ingresoFijo)}
+                  </p>
                 )}
               </div>
               <Sparkline data={sparkIngresos} color="#22c55e" width={84} height={38} />

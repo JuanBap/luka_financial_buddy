@@ -20,6 +20,7 @@ export async function actualizarPerfil(data: {
   esquemaAportes?: "empleado" | "independiente";
   diaLimitePlanilla?: number;
   nivelRiesgoArl?: number;
+  ingresoNetoManual?: number;
 }) {
   ensureDb();
   const p = db.select().from(perfil).get();
@@ -31,10 +32,13 @@ export async function actualizarPerfil(data: {
       esquemaAportes: data.esquemaAportes ?? "independiente",
       diaLimitePlanilla: data.diaLimitePlanilla ?? 10,
       nivelRiesgoArl: data.nivelRiesgoArl ?? 1,
+      ingresoNetoManual: data.ingresoNetoManual ?? 0,
     }).run();
   }
   revalidatePath("/configuracion");
   revalidatePath("/aportes");
+  revalidatePath("/presupuesto");
+  revalidatePath("/");
 }
 
 export async function actualizarConfigLegal(data: {
