@@ -78,9 +78,11 @@ export default async function PresupuestoPage({
           </CardHeader>
           <CardContent>
             <p className="text-xl font-bold tabular-nums">{formatCOP(plan.ingresoFijo)}</p>
-            {plan.ingresoEsManual && (
+            {plan.ingresoEsRegistrado ? (
+              <p className="text-xs text-[var(--muted-foreground)] mt-1">lo que registraste este mes</p>
+            ) : plan.ingresoEsManual ? (
               <p className="text-xs text-[var(--muted-foreground)] mt-1">definido manualmente</p>
-            )}
+            ) : null}
           </CardContent>
         </Card>
         <Card>

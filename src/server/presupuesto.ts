@@ -37,6 +37,7 @@ export async function getGastoPorCategoria(periodo: string) {
 export interface ResumenPlan {
   ingresoFijo: number;
   ingresoEsManual: boolean;
+  ingresoEsRegistrado: boolean;
   aporteTotal: number;
   cuotasDeudas: number;
   disponible: number;
@@ -53,17 +54,37 @@ export interface ResumenPlan {
 export async function getResumenPlan(periodo: string): Promise<ResumenPlan> {
   ensureDb();
 
+  // Prioridad para el ingreso del mes:
+  // 1) ingresos reales ya registrados en el periodo (lo que de verdad llegó)
+  // 2) ingreso neto manual definido en el perfil
+  // 3) suma de fuentes de ingreso activas (bruto, estimado)
+  const [anioP, mesP] = periodo.split("-").map(Number);
+  const desdeP = `${anioP}-${String(mesP).padStart(2, "0")}-01`;
+  const hastaP = `${anioP}-${String(mesP).padStart(2, "0")}-31`;
+  const ingresosRegistradosRow = db
+    .select({ total: sql<number>`sum(${movimientos.monto})` })
+    .from(movimientos)
+    .where(and(eq(movimientos.tipo, "ingreso"), gte(movimientos.fecha, desdeP), lte(movimientos.fecha, hastaP)))
+    .get();
+  const ingresoRegistrado = ingresosRegistradosRow?.total ?? 0;
+  const ingresoEsRegistrado = ingresoRegistrado > 0;
+
   const perfilData = db.select().from(perfil).get();
   const ingresoManual = perfilData?.ingresoNetoManual ?? 0;
-  const ingresoEsManual = ingresoManual > 0;
+  const ingresoEsManual = !ingresoEsRegistrado && ingresoManual > 0;
+  const ingresoEsNeto = ingresoEsRegistrado || ingresoEsManual;
 
   const fuentes = db.select().from(fuentesIngreso).where(eq(fuentesIngreso.activa, true)).all();
-  const ingresoFijo = ingresoEsManual ? ingresoManual : fuentes.reduce((s, f) => s + f.montoMensual, 0);
+  const ingresoFijo = ingresoEsRegistrado
+    ? ingresoRegistrado
+    : ingresoEsManual
+      ? ingresoManual
+      : fuentes.reduce((s, f) => s + f.montoMensual, 0);
 
-  // Si el ingreso es manual (neto), los aportes ya están descontados y no se
-  // vuelven a restar del disponible.
+  // Si el ingreso ya es neto (registrado o manual), los aportes ya están
+  // descontados y no se vuelven a restar del disponible.
   let aporteTotal = 0;
-  if (!ingresoEsManual) {
+  if (!ingresoEsNeto) {
     let aporte = db.select().from(aportes).where(eq(aportes.periodo, periodo)).get() ?? null;
     if (!aporte && ingresoFijo > 0 && periodo === periodoActual()) {
       try {
@@ -126,7 +147,8 @@ export async function getResumenPlan(periodo: string): Promise<ResumenPlan> {
 
   return {
     ingresoFijo,
-    ingresoEsManual,
+    ingresoEsManual: ingresoEsNeto,
+    ingresoEsRegistrado,
     aporteTotal,
     cuotasDeudas,
     disponible: ingresoFijo - aporteTotal - cuotasDeudas,

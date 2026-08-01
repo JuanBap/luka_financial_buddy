@@ -6,8 +6,9 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { FuenteForm } from "./fuente-form";
 import { FuenteRow } from "./fuente-row";
 import { ExtraForm } from "./extra-form";
+import { PagoRecibidoForm } from "./pago-recibido-form";
 import { MovimientoRow } from "../gastos/movimiento-row";
-import { TrendingUp, Gift, PiggyBank, Percent, CalendarClock, Sparkles } from "lucide-react";
+import { TrendingUp, Gift, PiggyBank, Percent, CalendarClock, Sparkles, Wallet } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 
 const PALETA = ["#10b981", "#3b82f6", "#8b5cf6", "#f59e0b", "#ec4899", "#14b8a6"];
@@ -86,6 +87,24 @@ export default async function IngresosPage() {
         title="Ingresos"
         subtitle="Fuentes de ingreso y prestaciones sociales"
       />
+
+      {/* Registrar pago neto recibido */}
+      <Card className="border-emerald-300 dark:border-emerald-800">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Wallet size={16} className="text-emerald-500" />
+            ¿Cuánto te llegó este mes?
+          </CardTitle>
+          <CardDescription>
+            Si tu pago no coincide con el cálculo automático (mes parcial, horas extra, un
+            descuento distinto), registra aquí directamente el neto que te llegó a la cuenta.
+            Esto queda como tu ingreso real de {periodoLabel(periodo)}, sin depender del bruto.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <PagoRecibidoForm />
+        </CardContent>
+      </Card>
 
       {/* Stats */}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
@@ -198,17 +217,17 @@ export default async function IngresosPage() {
         </CardContent>
       </Card>
 
-      {/* Ingresos extra del mes */}
+      {/* Ingresos registrados del mes */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div>
               <CardTitle className="flex items-center gap-2">
                 <Sparkles size={16} className="text-amber-400" />
-                Ingresos extra de {periodoLabel(periodo)}
+                Ingresos registrados de {periodoLabel(periodo)}
               </CardTitle>
               <CardDescription className="mt-1.5">
-                Plata que llegó fuera de tu sueldo: regalos, ventas, trabajos puntuales
+                Todo lo que llegó este mes: el pago neto de arriba, regalos, ventas, trabajos puntuales
               </CardDescription>
             </div>
             {totalExtras > 0 && (
