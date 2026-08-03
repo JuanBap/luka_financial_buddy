@@ -58,13 +58,13 @@ export async function getResumenPlan(periodo: string): Promise<ResumenPlan> {
   // 1) ingresos reales ya registrados en el periodo (lo que de verdad llegó)
   // 2) ingreso neto manual definido en el perfil
   // 3) suma de fuentes de ingreso activas (bruto, estimado)
-  const [anioP, mesP] = periodo.split("-").map(Number);
-  const desdeP = `${anioP}-${String(mesP).padStart(2, "0")}-01`;
-  const hastaP = `${anioP}-${String(mesP).padStart(2, "0")}-31`;
   const ingresosRegistradosRow = db
     .select({ total: sql<number>`sum(${movimientos.monto})` })
     .from(movimientos)
-    .where(and(eq(movimientos.tipo, "ingreso"), gte(movimientos.fecha, desdeP), lte(movimientos.fecha, hastaP)))
+    .where(and(
+      eq(movimientos.tipo, "ingreso"),
+      sql`coalesce(${movimientos.periodoPresupuesto}, substr(${movimientos.fecha}, 1, 7)) = ${periodo}`
+    ))
     .get();
   const ingresoRegistrado = ingresosRegistradosRow?.total ?? 0;
   const ingresoEsRegistrado = ingresoRegistrado > 0;

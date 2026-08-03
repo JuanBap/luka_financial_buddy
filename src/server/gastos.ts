@@ -1,6 +1,6 @@
 "use server";
 import { db } from "@/db";
-import { movimientos, categorias } from "@/db/schema";
+import { movimientos, categorias, componentesIngreso } from "@/db/schema";
 import { eq, and, gte, lte, desc } from "drizzle-orm";
 import { ensureDb } from "@/db/migrate";
 import { revalidatePath } from "next/cache";
@@ -40,11 +40,14 @@ export async function crearMovimiento(data: {
   monto: number;
   categoriaId?: number | null;
   fuenteIngresoId?: number | null;
+  periodoIngreso?: string | null;
+  periodoPresupuesto?: string | null;
   nota?: string | null;
 }) {
   ensureDb();
   db.insert(movimientos).values(data).run();
   revalidatePath("/gastos");
+  revalidatePath("/ingresos");
   revalidatePath("/presupuesto");
   revalidatePath("/");
 }
@@ -56,6 +59,8 @@ export async function actualizarMovimiento(
     tipo: "ingreso" | "gasto";
     monto: number;
     categoriaId?: number | null;
+    periodoIngreso?: string | null;
+    periodoPresupuesto?: string | null;
     nota?: string | null;
   }
 ) {
@@ -70,8 +75,10 @@ export async function actualizarMovimiento(
 
 export async function eliminarMovimiento(id: number) {
   ensureDb();
+  db.delete(componentesIngreso).where(eq(componentesIngreso.movimientoId, id)).run();
   db.delete(movimientos).where(eq(movimientos.id, id)).run();
   revalidatePath("/gastos");
+  revalidatePath("/ingresos");
   revalidatePath("/presupuesto");
   revalidatePath("/");
 }

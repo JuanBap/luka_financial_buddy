@@ -33,10 +33,31 @@ export const fuentesIngreso = sqliteTable("fuentes_ingreso", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   nombre: text("nombre").notNull(),
   tipo: text("tipo", { enum: ["salarial", "bono", "otro"] }).notNull(),
+  contratoTipo: text("contrato_tipo", {
+    enum: ["indefinido", "fijo", "prestacion_servicios", "otro"],
+  })
+    .notNull()
+    .default("otro"),
+  contratoOtro: text("contrato_otro"),
   montoMensual: integer("monto_mensual").notNull(),
+  // Base contractual para calcular prestaciones. El monto mensual sigue siendo
+  // el neto esperado que llega a la cuenta.
+  montoBrutoMensual: integer("monto_bruto_mensual").notNull().default(0),
+  montoSalarialNeto: integer("monto_salarial_neto").notNull().default(0),
+  montoBonoNeto: integer("monto_bono_neto").notNull().default(0),
+  pctPrestacional: real("pct_prestacional").notNull().default(1),
+  financiaMesSiguiente: integer("financia_mes_siguiente", { mode: "boolean" })
+    .notNull()
+    .default(false),
   incluyeEnIbc: integer("incluye_en_ibc", { mode: "boolean" })
     .notNull()
     .default(false),
+  recurrente: integer("recurrente", { mode: "boolean" }).notNull().default(true),
+  prorratearPrimerMes: integer("prorratear_primer_mes", { mode: "boolean" })
+    .notNull()
+    .default(true),
+  fechaFin: text("fecha_fin"),
+  diaPago: integer("dia_pago").notNull().default(31),
   activa: integer("activa", { mode: "boolean" }).notNull().default(true),
   fechaInicio: text("fecha_inicio").notNull(),
 });
@@ -56,7 +77,22 @@ export const movimientos = sqliteTable("movimientos", {
   monto: integer("monto").notNull(),
   categoriaId: integer("categoria_id"),
   fuenteIngresoId: integer("fuente_ingreso_id"),
+  // Mes económico al que corresponde un ingreso. Puede ser distinto a la fecha
+  // de llegada: una nómina de julio se puede registrar el 3 de agosto.
+  periodoIngreso: text("periodo_ingreso"),
+  periodoPresupuesto: text("periodo_presupuesto"),
   nota: text("nota"),
+});
+
+export const componentesIngreso = sqliteTable("componentes_ingreso", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  movimientoId: integer("movimiento_id").notNull(),
+  tipo: text("tipo", { enum: ["salario", "bono", "prima", "otro"] }).notNull(),
+  nombre: text("nombre").notNull(),
+  monto: integer("monto").notNull(),
+  generaPrestaciones: integer("genera_prestaciones", { mode: "boolean" })
+    .notNull()
+    .default(false),
 });
 
 export const presupuestos = sqliteTable("presupuestos", {
@@ -186,6 +222,7 @@ export type Perfil = typeof perfil.$inferSelect;
 export type FuenteIngreso = typeof fuentesIngreso.$inferSelect;
 export type Categoria = typeof categorias.$inferSelect;
 export type Movimiento = typeof movimientos.$inferSelect;
+export type ComponenteIngreso = typeof componentesIngreso.$inferSelect;
 export type Presupuesto = typeof presupuestos.$inferSelect;
 export type Deuda = typeof deudas.$inferSelect;
 export type PagoDeuda = typeof pagosDeuda.$inferSelect;

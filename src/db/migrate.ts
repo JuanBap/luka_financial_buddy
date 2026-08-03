@@ -40,11 +40,40 @@ export function ensureDb() {
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     nombre TEXT NOT NULL,
     tipo TEXT NOT NULL,
+    contrato_tipo TEXT NOT NULL DEFAULT 'otro',
+    contrato_otro TEXT,
     monto_mensual INTEGER NOT NULL,
+    monto_bruto_mensual INTEGER NOT NULL DEFAULT 0,
+    monto_salarial_neto INTEGER NOT NULL DEFAULT 0,
+    monto_bono_neto INTEGER NOT NULL DEFAULT 0,
+    pct_prestacional REAL NOT NULL DEFAULT 1,
+    financia_mes_siguiente INTEGER NOT NULL DEFAULT 0,
     incluye_en_ibc INTEGER NOT NULL DEFAULT 0,
+    recurrente INTEGER NOT NULL DEFAULT 1,
+    prorratear_primer_mes INTEGER NOT NULL DEFAULT 1,
+    fecha_fin TEXT,
+    dia_pago INTEGER NOT NULL DEFAULT 31,
     activa INTEGER NOT NULL DEFAULT 1,
     fecha_inicio TEXT NOT NULL
   )`);
+
+  // Campos introducidos cuando las fuentes pasaron a modelar reglas de ingreso
+  // recurrente, no solo una cifra mensual.
+  const columnasFuentes = db.all(sql`PRAGMA table_info(fuentes_ingreso)`) as { name: string }[];
+  const agregarColumnaFuente = (nombre: string, definicion: ReturnType<typeof sql>) => {
+    if (!columnasFuentes.some((c) => c.name === nombre)) db.run(definicion);
+  };
+  agregarColumnaFuente("contrato_tipo", sql`ALTER TABLE fuentes_ingreso ADD COLUMN contrato_tipo TEXT NOT NULL DEFAULT 'otro'`);
+  agregarColumnaFuente("contrato_otro", sql`ALTER TABLE fuentes_ingreso ADD COLUMN contrato_otro TEXT`);
+  agregarColumnaFuente("monto_bruto_mensual", sql`ALTER TABLE fuentes_ingreso ADD COLUMN monto_bruto_mensual INTEGER NOT NULL DEFAULT 0`);
+  agregarColumnaFuente("monto_salarial_neto", sql`ALTER TABLE fuentes_ingreso ADD COLUMN monto_salarial_neto INTEGER NOT NULL DEFAULT 0`);
+  agregarColumnaFuente("monto_bono_neto", sql`ALTER TABLE fuentes_ingreso ADD COLUMN monto_bono_neto INTEGER NOT NULL DEFAULT 0`);
+  agregarColumnaFuente("pct_prestacional", sql`ALTER TABLE fuentes_ingreso ADD COLUMN pct_prestacional REAL NOT NULL DEFAULT 1`);
+  agregarColumnaFuente("financia_mes_siguiente", sql`ALTER TABLE fuentes_ingreso ADD COLUMN financia_mes_siguiente INTEGER NOT NULL DEFAULT 0`);
+  agregarColumnaFuente("recurrente", sql`ALTER TABLE fuentes_ingreso ADD COLUMN recurrente INTEGER NOT NULL DEFAULT 1`);
+  agregarColumnaFuente("prorratear_primer_mes", sql`ALTER TABLE fuentes_ingreso ADD COLUMN prorratear_primer_mes INTEGER NOT NULL DEFAULT 1`);
+  agregarColumnaFuente("fecha_fin", sql`ALTER TABLE fuentes_ingreso ADD COLUMN fecha_fin TEXT`);
+  agregarColumnaFuente("dia_pago", sql`ALTER TABLE fuentes_ingreso ADD COLUMN dia_pago INTEGER NOT NULL DEFAULT 31`);
 
   db.run(sql`CREATE TABLE IF NOT EXISTS categorias (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -61,7 +90,26 @@ export function ensureDb() {
     monto INTEGER NOT NULL,
     categoria_id INTEGER,
     fuente_ingreso_id INTEGER,
+    periodo_ingreso TEXT,
+    periodo_presupuesto TEXT,
     nota TEXT
+  )`);
+
+  const columnasMovimientos = db.all(sql`PRAGMA table_info(movimientos)`) as { name: string }[];
+  if (!columnasMovimientos.some((c) => c.name === "periodo_ingreso")) {
+    db.run(sql`ALTER TABLE movimientos ADD COLUMN periodo_ingreso TEXT`);
+  }
+  if (!columnasMovimientos.some((c) => c.name === "periodo_presupuesto")) {
+    db.run(sql`ALTER TABLE movimientos ADD COLUMN periodo_presupuesto TEXT`);
+  }
+
+  db.run(sql`CREATE TABLE IF NOT EXISTS componentes_ingreso (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    movimiento_id INTEGER NOT NULL,
+    tipo TEXT NOT NULL,
+    nombre TEXT NOT NULL,
+    monto INTEGER NOT NULL,
+    genera_prestaciones INTEGER NOT NULL DEFAULT 0
   )`);
 
   db.run(sql`CREATE TABLE IF NOT EXISTS presupuestos (

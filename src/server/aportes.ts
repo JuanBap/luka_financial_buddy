@@ -46,12 +46,15 @@ export async function generarAporte(periodo?: string) {
 
   const fuentes = db.select().from(fuentesIngreso).where(eq(fuentesIngreso.activa, true)).all();
 
-  // Para empleados, la base es el salario salarial.
+  // Para empleados, la base excluye el componente no prestacional de una
+  // compensación mixta. Para independientes se conserva la lógica del IBC.
   // Para independientes, también incluye fuentes con incluyeEnIbc = true.
   const ingreso =
     perfilData.esquemaAportes === "independiente"
       ? fuentes.reduce((s, f) => (f.tipo === "salarial" || f.incluyeEnIbc ? s + f.montoMensual : s), 0)
-      : fuentes.filter((f) => f.tipo === "salarial").reduce((s, f) => s + f.montoMensual, 0);
+      : fuentes
+          .filter((f) => f.tipo === "salarial")
+          .reduce((s, f) => s + Math.round((f.montoBrutoMensual || f.montoMensual) * (f.pctPrestacional || 1)), 0);
 
   const resultado = calcularPila(
     ingreso,

@@ -1,11 +1,12 @@
 "use client";
 import { useState } from "react";
-import { Movimiento, Categoria } from "@/db/schema";
+import { Movimiento, Categoria, FuenteIngreso, ComponenteIngreso } from "@/db/schema";
 import { formatCOP, parseCOP } from "@/lib/money";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { eliminarMovimiento, actualizarMovimiento } from "@/server/gastos";
+import { actualizarPagoNomina } from "@/server/ingresos";
 import { Trash2, Pencil, TrendingUp, TrendingDown, Check, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 
@@ -13,10 +14,14 @@ export function MovimientoRow({
   movimiento,
   categoria,
   categorias,
+  fuenteIngreso,
+  componentesIngreso,
 }: {
   movimiento: Movimiento;
   categoria?: Categoria;
   categorias?: Categoria[];
+  fuenteIngreso?: FuenteIngreso;
+  componentesIngreso?: ComponenteIngreso[];
 }) {
   const router = useRouter();
   const [editando, setEditando] = useState(false);
@@ -26,20 +31,41 @@ export function MovimientoRow({
   const [montoRaw, setMontoRaw] = useState(formatCOP(movimiento.monto));
   const [categoriaId, setCategoriaId] = useState(movimiento.categoriaId ? String(movimiento.categoriaId) : "");
   const [nota, setNota] = useState(movimiento.nota ?? "");
+  const [periodoIngreso, setPeriodoIngreso] = useState(movimiento.periodoIngreso ?? movimiento.fecha.slice(0, 7));
+  const [periodoPresupuesto, setPeriodoPresupuesto] = useState(movimiento.periodoPresupuesto ?? movimiento.fecha.slice(0, 7));
+  const [componentesRaw, setComponentesRaw] = useState(() =>
+    Object.fromEntries((componentesIngreso ?? []).map((item) => [item.id, formatCOP(item.monto)]))
+  );
   const color = categoria?.color ?? "#64748b";
+  const fechaLabel = new Date(`${movimiento.fecha}T00:00:00`).toLocaleDateString("es-CO", { day: "numeric", month: "short", year: "numeric" });
 
   const padres = (categorias ?? []).filter((c) => !c.padreId);
   const hijos = (categorias ?? []).filter((c) => c.padreId);
 
   async function guardar() {
     setLoading(true);
-    await actualizarMovimiento(movimiento.id, {
-      fecha,
-      tipo,
-      monto: parseCOP(montoRaw),
-      categoriaId: categoriaId ? parseInt(categoriaId) : null,
-      nota: nota || null,
-    });
+    if (componentesIngreso?.length) {
+      await actualizarPagoNomina(movimiento.id, {
+        fecha,
+        periodoIngreso,
+        periodoPresupuesto,
+        nota: nota || null,
+        componentes: componentesIngreso.map((item) => ({
+          tipo: item.tipo,
+          nombre: item.nombre,
+          monto: parseCOP(componentesRaw[item.id] ?? ""),
+          generaPrestaciones: item.generaPrestaciones,
+        })),
+      });
+    } else {
+      await actualizarMovimiento(movimiento.id, {
+        fecha,
+        tipo,
+        monto: parseCOP(montoRaw),
+        categoriaId: categoriaId ? parseInt(categoriaId) : null,
+        nota: nota || null,
+      });
+    }
     router.refresh();
     setLoading(false);
     setEditando(false);
@@ -51,10 +77,32 @@ export function MovimientoRow({
     setMontoRaw(formatCOP(movimiento.monto));
     setCategoriaId(movimiento.categoriaId ? String(movimiento.categoriaId) : "");
     setNota(movimiento.nota ?? "");
+    setPeriodoIngreso(movimiento.periodoIngreso ?? movimiento.fecha.slice(0, 7));
+    setPeriodoPresupuesto(movimiento.periodoPresupuesto ?? movimiento.fecha.slice(0, 7));
+    setComponentesRaw(Object.fromEntries((componentesIngreso ?? []).map((item) => [item.id, formatCOP(item.monto)])));
     setEditando(false);
   }
 
   if (editando) {
+    if (componentesIngreso?.length) {
+      return (
+        <div className="py-3 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {componentesIngreso.map((item) => (
+              <label key={item.id} className="space-y-1 text-xs text-[var(--muted-foreground)]">
+                <span>{item.nombre}</span>
+                <Input value={componentesRaw[item.id] ?? ""} onChange={(event) => { const value = parseCOP(event.target.value); setComponentesRaw((actual) => ({ ...actual, [item.id]: value ? formatCOP(value) : event.target.value })); }} className="h-9 text-sm text-[var(--foreground)]" />
+              </label>
+            ))}
+            <label className="space-y-1 text-xs text-[var(--muted-foreground)]"><span>Fecha real de llegada</span><Input type="date" value={fecha} onChange={(event) => setFecha(event.target.value)} className="h-9 text-sm text-[var(--foreground)]" /></label>
+            <label className="space-y-1 text-xs text-[var(--muted-foreground)]"><span>Mes de nómina</span><Input type="month" value={periodoIngreso} onChange={(event) => setPeriodoIngreso(event.target.value)} className="h-9 text-sm text-[var(--foreground)]" /></label>
+            <label className="space-y-1 text-xs text-[var(--muted-foreground)]"><span>Presupuesto que financia</span><Input type="month" value={periodoPresupuesto} onChange={(event) => setPeriodoPresupuesto(event.target.value)} className="h-9 text-sm text-[var(--foreground)]" /></label>
+            <label className="space-y-1 text-xs text-[var(--muted-foreground)]"><span>Nota</span><Input value={nota} onChange={(event) => setNota(event.target.value)} className="h-9 text-sm text-[var(--foreground)]" /></label>
+          </div>
+          <div className="flex gap-2"><Button size="sm" onClick={guardar} disabled={loading}><Check size={14} className="mr-1" /> Guardar</Button><Button size="sm" variant="ghost" onClick={cancelar}><X size={14} className="mr-1" /> Cancelar</Button></div>
+        </div>
+      );
+    }
     return (
       <div className="py-3 space-y-2.5">
         <div className="flex flex-wrap gap-2">
@@ -146,7 +194,12 @@ export function MovimientoRow({
           <p className="text-sm font-medium truncate">
             {movimiento.nota || categoria?.nombre || "Sin categoría"}
           </p>
-          {categoria && (
+          {fuenteIngreso ? (
+            <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5">
+              <p>{fechaLabel} · {fuenteIngreso.nombre}{movimiento.periodoPresupuesto ? ` · presupuesto ${movimiento.periodoPresupuesto}` : ""}</p>
+              {!!componentesIngreso?.length && <p className="mt-0.5">{componentesIngreso.map((item) => `${item.nombre}: ${formatCOP(item.monto)}`).join(" · ")}</p>}
+            </div>
+          ) : categoria ? (
             <span
               className="inline-flex items-center gap-1 text-[11px] rounded-full px-1.5 py-px mt-0.5"
               style={{ backgroundColor: `${color}1a`, color }}
@@ -154,7 +207,7 @@ export function MovimientoRow({
               <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: color }} />
               {categoria.nombre}
             </span>
-          )}
+          ) : <p className="text-[11px] text-[var(--muted-foreground)] mt-0.5">{fechaLabel}</p>}
         </div>
       </div>
       <div className="flex items-center gap-1 shrink-0">
