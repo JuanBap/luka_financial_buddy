@@ -8,12 +8,15 @@ import { TrmChart } from "@/components/charts/trm-chart";
 import { CompraUsdForm } from "./compra-usd-form";
 import { CompraUsdRow } from "./compra-usd-row";
 import { PiggyBank, DollarSign, TrendingUp, TrendingDown, AlertCircle } from "lucide-react";
+import { getResumenPlan } from "@/server/presupuesto";
+import { periodoActual } from "@/lib/money";
 
 export default async function DolaresPage() {
-  const [compras, trmActual, historico] = await Promise.all([
+  const [compras, trmActual, historico, plan] = await Promise.all([
     getComprasUsd(),
     getTRMActual(),
     getTRMHistorico(90),
+    getResumenPlan(periodoActual()),
   ]);
 
   const totalUsd = compras.reduce((s, c) => s + c.cantidadUsd, 0);
@@ -157,7 +160,7 @@ export default async function DolaresPage() {
           <CardTitle>Registrar compra de dólares</CardTitle>
         </CardHeader>
         <CardContent>
-          <CompraUsdForm />
+          <CompraUsdForm categorias={plan.categoriasRaiz} gruposMacro={plan.gruposMacro} />
         </CardContent>
       </Card>
     </div>

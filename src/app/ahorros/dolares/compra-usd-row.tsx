@@ -86,6 +86,7 @@ export function CompraUsdRow({ compra, trmActual }: { compra: CompraUsd; trmActu
         </p>
         <p className="text-xs text-[var(--muted-foreground)]">
           {compra.fecha} · TRM compra ${compra.trmCompra.toLocaleString("es-CO")}
+          {compra.movimientoId ? " · descontada del presupuesto" : " · ahorros existentes"}
           {compra.nota && ` · ${compra.nota}`}
         </p>
       </div>

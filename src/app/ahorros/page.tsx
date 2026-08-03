@@ -1,4 +1,4 @@
-import { getCuentas } from "@/server/ahorros";
+import { getAhorrosPendientes, getCuentas } from "@/server/ahorros";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { formatCOP } from "@/lib/money";
 import { CuentaCard } from "./cuenta-card";
@@ -7,13 +7,16 @@ import { ProyeccionAhorros } from "@/components/charts/proyeccion-ahorros";
 import { PiggyBank, TrendingUp, Award } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { TabsVista } from "@/components/tabs-vista";
+import { AhorrosPendientes } from "./ahorros-pendientes";
+import { getResumenPlan } from "@/server/presupuesto";
+import { periodoActual } from "@/lib/money";
 
 function tasaMensual(ea: number): number {
   return Math.pow(1 + ea / 100, 1 / 12) - 1;
 }
 
 export default async function AhorrosPage() {
-  const cuentas = await getCuentas();
+  const [cuentas, pendientes, plan] = await Promise.all([getCuentas(), getAhorrosPendientes(), getResumenPlan(periodoActual())]);
 
   const total = cuentas.reduce((s, c) => s + c.saldo, 0);
   const rendimientoMes = cuentas.reduce((s, c) => s + Math.round(c.saldo * tasaMensual(c.tasaEa)), 0);
@@ -103,6 +106,13 @@ export default async function AhorrosPage() {
               }))}
             />
           </CardContent>
+        </Card>
+      )}
+
+      {pendientes.length > 0 && (
+        <Card className="border-sky-200 dark:border-sky-900">
+          <CardHeader><CardTitle>Dinero por clasificar</CardTitle><CardDescription>Ya salió de tu presupuesto; elige ahora en qué cuenta de ahorro o inversión lo vas a guardar.</CardDescription></CardHeader>
+          <CardContent><AhorrosPendientes pendientes={pendientes} cuentas={cuentas} categorias={plan.categoriasRaiz} gruposMacro={plan.gruposMacro} /></CardContent>
         </Card>
       )}
 

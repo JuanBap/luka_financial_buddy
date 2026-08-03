@@ -1,6 +1,6 @@
 "use server";
 import { db } from "@/db";
-import { comprasUsd, acciones, comprasAccion } from "@/db/schema";
+import { comprasUsd, acciones, comprasAccion, movimientos } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { ensureDb } from "@/db/migrate";
 import { revalidatePath } from "next/cache";
@@ -17,11 +17,25 @@ export async function crearCompraUsd(data: {
   cantidadUsd: number;
   trmCompra: number;
   nota?: string | null;
+  usarPresupuesto: boolean;
+  categoriaId?: number | null;
+  periodoPresupuesto?: string | null;
 }) {
   ensureDb();
-  db.insert(comprasUsd).values(data).run();
+  const montoCop = Math.round(data.cantidadUsd * data.trmCompra);
+  if (data.usarPresupuesto && (!data.categoriaId || !data.periodoPresupuesto)) throw new Error("Selecciona el sobre y el mes que financiarán esta compra.");
+  db.transaction((tx) => {
+    let movimientoId: number | null = null;
+    if (data.usarPresupuesto) {
+      const movimiento = tx.insert(movimientos).values({ fecha: data.fecha, tipo: "gasto", monto: montoCop, categoriaId: data.categoriaId, periodoPresupuesto: data.periodoPresupuesto, titulo: "Compra de dólares", esAhorro: true, nota: data.nota ?? null }).run();
+      movimientoId = Number(movimiento.lastInsertRowid);
+    }
+    tx.insert(comprasUsd).values({ fecha: data.fecha, cantidadUsd: data.cantidadUsd, trmCompra: data.trmCompra, nota: data.nota, movimientoId }).run();
+  });
   revalidatePath("/ahorros/dolares");
   revalidatePath("/ahorros");
+  revalidatePath("/gastos");
+  revalidatePath("/presupuesto");
 }
 
 export async function actualizarCompraUsd(
@@ -29,16 +43,29 @@ export async function actualizarCompraUsd(
   data: { fecha: string; cantidadUsd: number; trmCompra: number; nota?: string | null }
 ) {
   ensureDb();
-  db.update(comprasUsd).set(data).where(eq(comprasUsd.id, id)).run();
+  const compra = db.select().from(comprasUsd).where(eq(comprasUsd.id, id)).get();
+  if (!compra) return;
+  db.transaction((tx) => {
+    tx.update(comprasUsd).set(data).where(eq(comprasUsd.id, id)).run();
+    if (compra.movimientoId) tx.update(movimientos).set({ fecha: data.fecha, monto: Math.round(data.cantidadUsd * data.trmCompra), nota: data.nota ?? null }).where(eq(movimientos.id, compra.movimientoId)).run();
+  });
   revalidatePath("/ahorros/dolares");
   revalidatePath("/ahorros");
+  revalidatePath("/gastos");
+  revalidatePath("/presupuesto");
 }
 
 export async function eliminarCompraUsd(id: number) {
   ensureDb();
-  db.delete(comprasUsd).where(eq(comprasUsd.id, id)).run();
+  const compra = db.select().from(comprasUsd).where(eq(comprasUsd.id, id)).get();
+  db.transaction((tx) => {
+    if (compra?.movimientoId) tx.delete(movimientos).where(eq(movimientos.id, compra.movimientoId)).run();
+    tx.delete(comprasUsd).where(eq(comprasUsd.id, id)).run();
+  });
   revalidatePath("/ahorros/dolares");
   revalidatePath("/ahorros");
+  revalidatePath("/gastos");
+  revalidatePath("/presupuesto");
 }
 
 // ---- Acciones ----
