@@ -7,12 +7,25 @@ export interface DonutIngresoSlice {
   name: string;
   value: number;
   color: string;
+  opacity?: number;
 }
 
-export function DonutIngresos({ data, total }: { data: DonutIngresoSlice[]; total: number }) {
+export function DonutIngresos({
+  data,
+  total,
+  label = "Esperado",
+  size = 176,
+  showLegend = true,
+}: {
+  data: DonutIngresoSlice[];
+  total: number;
+  label?: string;
+  size?: number;
+  showLegend?: boolean;
+}) {
   if (data.length === 0) {
     return (
-      <div className="flex items-center justify-center h-44 text-sm text-[var(--muted-foreground)]">
+      <div className="flex items-center justify-center text-sm text-[var(--muted-foreground)]" style={{ height: size }}>
         No hay ingresos esperados en este periodo
       </div>
     );
@@ -20,11 +33,11 @@ export function DonutIngresos({ data, total }: { data: DonutIngresoSlice[]; tota
 
   return (
     <div className="flex flex-col items-center gap-5">
-      <div className="relative w-44 h-44 shrink-0">
+      <div className="relative shrink-0" style={{ width: size, height: size }}>
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
-            <Pie data={data} dataKey="value" nameKey="name" innerRadius={56} outerRadius={82} paddingAngle={2} strokeWidth={0} isAnimationActive={false}>
-              {data.map((item) => <Cell key={item.name} fill={item.color} />)}
+            <Pie data={data} dataKey="value" nameKey="name" innerRadius={size * 0.32} outerRadius={size * 0.47} paddingAngle={2} strokeWidth={0} isAnimationActive={false}>
+              {data.map((item) => <Cell key={item.name} fill={item.color} fillOpacity={item.opacity} />)}
             </Pie>
             <Tooltip
               formatter={(value) => formatCOP(Number(value))}
@@ -34,11 +47,11 @@ export function DonutIngresos({ data, total }: { data: DonutIngresoSlice[]; tota
           </PieChart>
         </ResponsiveContainer>
         <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-          <span className="text-[11px] text-[var(--muted-foreground)]">Esperado</span>
+          <span className="text-[11px] text-[var(--muted-foreground)]">{label}</span>
           <span className="font-bold text-sm tabular-nums">{formatCOP(total)}</span>
         </div>
       </div>
-      <div className="w-full space-y-2">
+      {showLegend && <div className="w-full space-y-2">
         {data.map((item) => {
           const pct = total > 0 ? Math.round((item.value / total) * 100) : 0;
           return (
@@ -50,7 +63,7 @@ export function DonutIngresos({ data, total }: { data: DonutIngresoSlice[]; tota
             </div>
           );
         })}
-      </div>
+      </div>}
     </div>
   );
 }

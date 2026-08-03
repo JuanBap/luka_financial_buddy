@@ -1,7 +1,7 @@
 "use server";
 import { db } from "@/db";
-import { presupuestos, movimientos, categorias, fuentesIngreso, deudas, aportes, perfil } from "@/db/schema";
-import { eq, and, gte, lte, sql } from "drizzle-orm";
+import { presupuestos, movimientos, categorias, fuentesIngreso, deudas, aportes, perfil, gruposPresupuesto } from "@/db/schema";
+import { eq, and, gte, lte, sql, asc } from "drizzle-orm";
 import { ensureDb } from "@/db/migrate";
 import { revalidatePath } from "next/cache";
 import { generarAporte } from "./aportes";
@@ -14,9 +14,6 @@ export async function getPresupuestos(periodo: string) {
 
 export async function getGastoPorCategoria(periodo: string) {
   ensureDb();
-  const [anio, mes] = periodo.split("-").map(Number);
-  const desde = `${anio}-${String(mes).padStart(2, "0")}-01`;
-  const hasta = `${anio}-${String(mes).padStart(2, "0")}-31`;
   return db
     .select({
       categoriaId: movimientos.categoriaId,
@@ -26,8 +23,7 @@ export async function getGastoPorCategoria(periodo: string) {
     .where(
       and(
         eq(movimientos.tipo, "gasto"),
-        gte(movimientos.fecha, desde),
-        lte(movimientos.fecha, hasta)
+        sql`coalesce(${movimientos.periodoPresupuesto}, substr(${movimientos.fecha}, 1, 7)) = ${periodo}`
       )
     )
     .groupBy(movimientos.categoriaId)
@@ -41,10 +37,20 @@ export interface ResumenPlan {
   aporteTotal: number;
   cuotasDeudas: number;
   disponible: number;
+  gastoTotalPeriodo: number;
+  gastoSinCategoria: number;
+  gruposMacro: {
+    id: number;
+    clave: string;
+    nombre: string;
+    color: string;
+    orden: number;
+  }[];
   categoriasRaiz: {
     id: number;
     nombre: string;
     color: string;
+    grupoMacro: string;
     gastado: number;
     promedio3m: number;
     presupuesto: number;
@@ -107,6 +113,8 @@ export async function getResumenPlan(periodo: string): Promise<ResumenPlan> {
 
   // Gasto del periodo con rollup a raíz
   const gastoRows = await getGastoPorCategoria(periodo);
+  const gastoTotalPeriodo = db.select({ total: sql<number>`coalesce(sum(${movimientos.monto}), 0)` }).from(movimientos).where(and(eq(movimientos.tipo, "gasto"), sql`coalesce(${movimientos.periodoPresupuesto}, substr(${movimientos.fecha}, 1, 7)) = ${periodo}`)).get()?.total ?? 0;
+  const gastoSinCategoria = db.select({ total: sql<number>`coalesce(sum(${movimientos.monto}), 0)` }).from(movimientos).where(and(eq(movimientos.tipo, "gasto"), sql`${movimientos.categoriaId} is null`, sql`coalesce(${movimientos.periodoPresupuesto}, substr(${movimientos.fecha}, 1, 7)) = ${periodo}`)).get()?.total ?? 0;
   const gastadoPorRaiz = new Map<number, number>();
   for (const row of gastoRows) {
     if (!row.categoriaId) continue;
@@ -144,6 +152,7 @@ export async function getResumenPlan(periodo: string): Promise<ResumenPlan> {
     .where(eq(presupuestos.periodo, periodo))
     .all();
   const presMap = new Map(presupuestosRows.map((p) => [p.categoriaId, p.monto]));
+  const gruposMacro = db.select().from(gruposPresupuesto).orderBy(asc(gruposPresupuesto.orden)).all();
 
   return {
     ingresoFijo,
@@ -152,15 +161,57 @@ export async function getResumenPlan(periodo: string): Promise<ResumenPlan> {
     aporteTotal,
     cuotasDeudas,
     disponible: ingresoFijo - aporteTotal - cuotasDeudas,
+    gastoTotalPeriodo,
+    gastoSinCategoria,
+    gruposMacro,
     categoriasRaiz: raices.map((c) => ({
       id: c.id,
       nombre: c.nombre,
       color: c.color,
+      grupoMacro: c.grupoMacro,
       gastado: gastadoPorRaiz.get(c.id) ?? 0,
       promedio3m: Math.round((promedioPorRaiz.get(c.id) ?? 0) / 3),
       presupuesto: presMap.get(c.id) ?? 0,
     })),
   };
+}
+
+function colorValido(color: string) {
+  return /^#[0-9a-f]{6}$/i.test(color);
+}
+
+export async function crearGrupoPresupuesto(data: { nombre: string; color: string }) {
+  ensureDb();
+  const nombre = data.nombre.trim();
+  if (!nombre) throw new Error("El grupo macro necesita un nombre.");
+  if (!colorValido(data.color)) throw new Error("Elige un color válido.");
+  const existentes = db.select().from(gruposPresupuesto).all();
+  const base = nombre.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "grupo";
+  let clave = base;
+  let consecutivo = 2;
+  while (existentes.some((grupo) => grupo.clave === clave)) clave = `${base}-${consecutivo++}`;
+  const orden = existentes.reduce((maximo, grupo) => Math.max(maximo, grupo.orden), 0) + 1;
+  db.insert(gruposPresupuesto).values({ clave, nombre, color: data.color, orden }).run();
+  revalidatePath("/presupuesto");
+}
+
+export async function actualizarGrupoPresupuesto(id: number, data: { nombre: string; color: string }) {
+  ensureDb();
+  const nombre = data.nombre.trim();
+  if (!nombre) throw new Error("El grupo macro necesita un nombre.");
+  if (!colorValido(data.color)) throw new Error("Elige un color válido.");
+  db.update(gruposPresupuesto).set({ nombre, color: data.color }).where(eq(gruposPresupuesto.id, id)).run();
+  revalidatePath("/presupuesto");
+}
+
+export async function eliminarGrupoPresupuesto(id: number) {
+  ensureDb();
+  const grupo = db.select().from(gruposPresupuesto).where(eq(gruposPresupuesto.id, id)).get();
+  if (!grupo) return;
+  const categoriaAsignada = db.select().from(categorias).where(eq(categorias.grupoMacro, grupo.clave)).get();
+  if (categoriaAsignada) throw new Error("Mueve o elimina sus categorías antes de borrar este grupo macro.");
+  db.delete(gruposPresupuesto).where(eq(gruposPresupuesto.id, id)).run();
+  revalidatePath("/presupuesto");
 }
 
 export async function guardarPresupuestos(

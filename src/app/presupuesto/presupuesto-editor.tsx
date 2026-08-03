@@ -1,17 +1,23 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { guardarPresupuestos } from "@/server/presupuesto";
-import { parseCOP, formatCOP } from "@/lib/money";
-import { Sparkles, LayoutTemplate, Eraser, Check } from "lucide-react";
+import { actualizarGrupoPresupuesto, crearGrupoPresupuesto, eliminarGrupoPresupuesto, guardarPresupuestos } from "@/server/presupuesto";
+import { parseCOP, formatCOP, periodoLabel } from "@/lib/money";
+import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { DonutPresupuesto } from "@/components/charts/donut-presupuesto";
+import { crearCategoria, actualizarCategoria, eliminarCategoria } from "@/server/gastos";
+import { Select } from "@/components/ui/select";
+import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { PeriodoNav } from "@/components/periodo-nav";
 
 export interface CategoriaPlan {
   id: number;
   nombre: string;
   color: string;
-  grupo: "necesidad" | "gusto";
+  grupo: string;
   gastado: number;
   promedio3m: number;
   presupuesto: number;
@@ -19,24 +25,24 @@ export interface CategoriaPlan {
 
 interface Props {
   items: CategoriaPlan[];
+  gruposMacro: GrupoMacroPlan[];
   disponible: number;
   periodo: string;
-  esMesActual: boolean;
-  diasTranscurridos: number;
-  diasMes: number;
 }
 
-function redondear(v: number): number {
-  return Math.round(v / 10000) * 10000;
+interface GrupoMacroPlan {
+  id: number;
+  clave: string;
+  nombre: string;
+  color: string;
+  orden: number;
 }
 
 export function PresupuestoEditor({
   items,
+  gruposMacro,
   disponible,
   periodo,
-  esMesActual,
-  diasTranscurridos,
-  diasMes,
 }: Props) {
   const router = useRouter();
   const [valores, setValores] = useState<Record<number, number>>(
@@ -44,59 +50,48 @@ export function PresupuestoEditor({
   );
   const [loading, setLoading] = useState(false);
   const [guardado, setGuardado] = useState(false);
+  const [categoriaModal, setCategoriaModal] = useState<CategoriaPlan | "nueva" | null>(null);
+  const [nombreCategoria, setNombreCategoria] = useState("");
+  const [grupoCategoria, setGrupoCategoria] = useState(gruposMacro[0]?.clave ?? "gusto");
+  const [guardandoCategoria, setGuardandoCategoria] = useState(false);
+  const [eliminandoCategoria, setEliminandoCategoria] = useState<CategoriaPlan | null>(null);
+  const [errorCategoria, setErrorCategoria] = useState("");
+  const [macroSeleccionado, setMacroSeleccionado] = useState(gruposMacro[0]?.clave ?? "gusto");
+  const [categoriasExpandidas, setCategoriasExpandidas] = useState(true);
+  const [grupoModal, setGrupoModal] = useState<GrupoMacroPlan | "nuevo" | null>(null);
+  const [nombreGrupo, setNombreGrupo] = useState("");
+  const [colorGrupo, setColorGrupo] = useState("#38bdf8");
+  const [guardandoGrupo, setGuardandoGrupo] = useState(false);
+  const [eliminandoGrupo, setEliminandoGrupo] = useState<GrupoMacroPlan | null>(null);
+  const [errorGrupo, setErrorGrupo] = useState("");
 
   const asignado = useMemo(
     () => Object.values(valores).reduce((s, v) => s + v, 0),
     [valores]
   );
   const sinAsignar = disponible - asignado;
+  const distribucionMacro = gruposMacro.map((grupo) => ({
+    nombre: grupo.nombre,
+    color: grupo.color,
+    presupuestado: items
+      .filter((categoria) => categoria.grupo === grupo.clave)
+      .reduce((total, categoria) => total + (valores[categoria.id] ?? 0), 0),
+    gastado: items
+      .filter((categoria) => categoria.grupo === grupo.clave)
+      .reduce((total, categoria) => total + categoria.gastado, 0),
+  }));
 
-  const sumaNec = items
-    .filter((c) => c.grupo === "necesidad")
-    .reduce((s, c) => s + (valores[c.id] ?? 0), 0);
-  const sumaGusto = items
-    .filter((c) => c.grupo === "gusto")
-    .reduce((s, c) => s + (valores[c.id] ?? 0), 0);
-
-  const pctNec = disponible > 0 ? (sumaNec / disponible) * 100 : 0;
-  const pctGusto = disponible > 0 ? (sumaGusto / disponible) * 100 : 0;
-  const pctLibre = Math.max(0, 100 - pctNec - pctGusto);
-
-  const hayHistorial = items.some((c) => c.promedio3m > 0);
+  useEffect(() => {
+    setValores(Object.fromEntries(items.map((categoria) => [categoria.id, categoria.presupuesto])));
+    setGuardado(false);
+  }, [items, periodo]);
+  useEffect(() => {
+    if (!gruposMacro.some((grupo) => grupo.clave === macroSeleccionado) && gruposMacro[0]) setMacroSeleccionado(gruposMacro[0].clave);
+  }, [gruposMacro, macroSeleccionado]);
 
   function setValor(id: number, monto: number) {
     setGuardado(false);
     setValores((prev) => ({ ...prev, [id]: monto }));
-  }
-
-  function sugerirHistorial() {
-    setGuardado(false);
-    setValores(Object.fromEntries(items.map((c) => [c.id, redondear(c.promedio3m)])));
-  }
-
-  function plantilla503020() {
-    setGuardado(false);
-    const nec = items.filter((c) => c.grupo === "necesidad");
-    const gustos = items.filter((c) => c.grupo === "gusto");
-    const bolsaNec = disponible * 0.5;
-    const bolsaGusto = disponible * 0.3;
-
-    const repartir = (grupo: CategoriaPlan[], bolsa: number): Record<number, number> => {
-      const totalProm = grupo.reduce((s, c) => s + c.promedio3m, 0);
-      const out: Record<number, number> = {};
-      for (const c of grupo) {
-        const peso = totalProm > 0 ? c.promedio3m / totalProm : 1 / grupo.length;
-        out[c.id] = redondear(bolsa * peso);
-      }
-      return out;
-    };
-
-    setValores({ ...repartir(nec, bolsaNec), ...repartir(gustos, bolsaGusto) });
-  }
-
-  function limpiar() {
-    setGuardado(false);
-    setValores(Object.fromEntries(items.map((c) => [c.id, 0])));
   }
 
   async function guardar() {
@@ -110,158 +105,134 @@ export function PresupuestoEditor({
     setGuardado(true);
   }
 
+  function abrirCategoria(categoria: CategoriaPlan | "nueva") {
+    setErrorCategoria("");
+    setCategoriaModal(categoria);
+    setNombreCategoria(categoria === "nueva" ? "" : categoria.nombre);
+    setGrupoCategoria(categoria === "nueva" ? macroSeleccionado : categoria.grupo);
+  }
+
+  async function guardarCategoria() {
+    if (!nombreCategoria.trim()) return;
+    setGuardandoCategoria(true);
+    setErrorCategoria("");
+    try {
+      if (categoriaModal === "nueva") {
+        const grupo = gruposMacro.find((item) => item.clave === grupoCategoria)!;
+        await crearCategoria({ nombre: nombreCategoria, color: grupo.color, icono: "circle", grupoMacro: grupoCategoria });
+      } else if (categoriaModal) {
+        await actualizarCategoria(categoriaModal.id, { nombre: nombreCategoria, grupoMacro: grupoCategoria });
+      }
+      setCategoriaModal(null);
+      router.refresh();
+    } catch (error) {
+      setErrorCategoria(error instanceof Error ? error.message : "No pudimos guardar la categoría.");
+    } finally {
+      setGuardandoCategoria(false);
+    }
+  }
+
+  function abrirGrupo(grupo: GrupoMacroPlan | "nuevo") {
+    setErrorGrupo("");
+    setGrupoModal(grupo);
+    setNombreGrupo(grupo === "nuevo" ? "" : grupo.nombre);
+    setColorGrupo(grupo === "nuevo" ? "#38bdf8" : grupo.color);
+  }
+
+  async function guardarGrupo() {
+    if (!nombreGrupo.trim()) return;
+    setGuardandoGrupo(true);
+    setErrorGrupo("");
+    try {
+      if (grupoModal === "nuevo") await crearGrupoPresupuesto({ nombre: nombreGrupo, color: colorGrupo });
+      else if (grupoModal) await actualizarGrupoPresupuesto(grupoModal.id, { nombre: nombreGrupo, color: colorGrupo });
+      setGrupoModal(null);
+      router.refresh();
+    } catch (error) {
+      setErrorGrupo(error instanceof Error ? error.message : "No pudimos guardar el grupo macro.");
+    } finally {
+      setGuardandoGrupo(false);
+    }
+  }
+
+  const grupoActivo = (gruposMacro.find((grupo) => grupo.clave === macroSeleccionado) ?? gruposMacro[0])!;
+  const categoriasActivas = items.filter((categoria) => categoria.grupo === macroSeleccionado);
+
   return (
-    <div className="space-y-5">
-      {/* Totales en vivo */}
-      <div className="grid grid-cols-3 gap-3">
-        <div className="rounded-lg border border-[var(--border)] p-3">
-          <p className="text-xs text-[var(--muted-foreground)]">Disponible real</p>
-          <p className="text-lg font-bold tabular-nums">{formatCOP(disponible)}</p>
-        </div>
-        <div className="rounded-lg border border-[var(--border)] p-3">
-          <p className="text-xs text-[var(--muted-foreground)]">Asignado</p>
-          <p className="text-lg font-bold tabular-nums">{formatCOP(asignado)}</p>
-        </div>
-        <div
-          className={`rounded-lg border p-3 ${
-            sinAsignar < 0
-              ? "border-red-300 bg-red-50 dark:bg-red-950/30"
-              : "border-[var(--border)]"
-          }`}
-        >
-          <p className="text-xs text-[var(--muted-foreground)]">
-            {sinAsignar >= 0 ? "Sin asignar (ahorro)" : "Sobregirado"}
-          </p>
-          <p className={`text-lg font-bold tabular-nums ${sinAsignar < 0 ? "text-red-500" : "text-green-600"}`}>
-            {formatCOP(Math.abs(sinAsignar))}
-          </p>
-        </div>
-      </div>
-
-      {/* Barra 50/30/20 en vivo */}
-      <div>
-        <div className="flex items-center justify-between mb-1.5">
-          <p className="text-xs font-medium text-[var(--muted-foreground)]">
-            Tu mezcla vs regla 50/30/20
-          </p>
-          <p className="text-xs text-[var(--muted-foreground)] tabular-nums">
-            {Math.round(pctNec)}% necesidades · {Math.round(pctGusto)}% gustos · {Math.round(pctLibre)}% libre
-          </p>
-        </div>
-        <div className="relative">
-          <div className="flex w-full h-3 rounded-full overflow-hidden bg-[var(--muted)]">
-            <div className="h-full bg-sky-500" style={{ width: `${Math.min(pctNec, 100)}%` }} />
-            <div className="h-full bg-pink-500" style={{ width: `${Math.min(pctGusto, 100 - Math.min(pctNec, 100))}%` }} />
-            <div className="h-full bg-emerald-500" style={{ width: `${pctLibre}%` }} />
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(380px,0.85fr)]">
+      <Card>
+        <CardHeader className="flex-row items-center justify-between gap-3">
+          <div><CardTitle>Sobres por categoría</CardTitle><p className="mt-1 text-xs text-[var(--muted-foreground)]">Presupuesto de {periodoLabel(periodo)}</p></div>
+          <PeriodoNav periodo={periodo} basePath="/presupuesto" permitirFuturo />
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex justify-center">
+          <DonutPresupuesto
+            data={distribucionMacro}
+            total={asignado}
+            posible={disponible}
+            size={528}
+          />
           </div>
-          {/* Marcas ideales 50% y 80% */}
-          <div className="absolute top-[-3px] h-[18px] w-px bg-[var(--foreground)] opacity-40" style={{ left: "50%" }} />
-          <div className="absolute top-[-3px] h-[18px] w-px bg-[var(--foreground)] opacity-40" style={{ left: "80%" }} />
-        </div>
-        <div className="flex gap-4 mt-1.5 text-[11px] text-[var(--muted-foreground)]">
-          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-500" /> Necesidades (ideal 50%)</span>
-          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-pink-500" /> Gustos (ideal 30%)</span>
-          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500" /> Libre/ahorro (ideal 20%)</span>
-        </div>
-      </div>
+          <div className="grid gap-2 sm:grid-cols-2 2xl:grid-cols-3">
+            {distribucionMacro.map((grupo) => {
+              const restante = grupo.presupuestado - grupo.gastado;
+              return <div key={grupo.nombre} className="rounded-lg border border-[var(--border)] p-3"><p className="flex items-center gap-2 text-xs font-medium"><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: grupo.color }} />{grupo.nombre}</p><div className="mt-2 flex items-end justify-between gap-2"><div><p className="text-[11px] text-[var(--muted-foreground)]">Gastado</p><p className="text-sm font-semibold tabular-nums">{formatCOP(grupo.gastado)}</p></div><div className="text-right"><p className="text-[11px] text-[var(--muted-foreground)]">{restante >= 0 ? "Disponible" : "Sin presupuestar"}</p><p className={`text-sm font-semibold tabular-nums ${restante < 0 ? "text-amber-500" : ""}`}>{formatCOP(Math.abs(restante))}</p></div></div></div>;
+            })}
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <div>{sinAsignar < 0 && <span className="text-xs text-red-500">Asignaste {formatCOP(Math.abs(sinAsignar))} más de lo disponible</span>}</div>
+            <div className="flex items-center gap-3"><Button onClick={guardar} disabled={loading}>{loading ? "Guardando..." : "Guardar presupuesto"}</Button>{guardado && <span className="flex items-center gap-1 text-sm text-green-600"><Check size={15} /> Guardado</span>}</div>
+          </div>
+        </CardContent>
+      </Card>
 
-      {/* Asistente */}
-      <div className="flex flex-wrap gap-2">
-        <Button variant="outline" size="sm" onClick={sugerirHistorial} disabled={!hayHistorial} title={hayHistorial ? "" : "Necesitas historial de gastos"}>
-          <Sparkles size={14} className="mr-1.5" /> Sugerir por historial
-        </Button>
-        <Button variant="outline" size="sm" onClick={plantilla503020} disabled={disponible <= 0}>
-          <LayoutTemplate size={14} className="mr-1.5" /> Plantilla 50/30/20
-        </Button>
-        <Button variant="ghost" size="sm" onClick={limpiar}>
-          <Eraser size={14} className="mr-1.5" /> Limpiar
-        </Button>
-      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Categorías</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="space-y-1.5"><label htmlFor="macroPresupuesto" className="text-sm font-medium">Categoría macro</label><div className="flex gap-2"><Select id="macroPresupuesto" value={macroSeleccionado} onChange={(event) => setMacroSeleccionado(event.target.value)}>{gruposMacro.map((grupo) => <option key={grupo.id} value={grupo.clave}>{grupo.nombre}</option>)}</Select><Button type="button" variant="outline" size="icon" onClick={() => abrirGrupo("nuevo")} aria-label="Añadir categoría macro"><Plus size={15} /></Button><Button type="button" variant="outline" size="icon" onClick={() => abrirGrupo(grupoActivo)} aria-label={`Editar ${grupoActivo.nombre}`}><Pencil size={15} /></Button><Button type="button" variant="outline" size="icon" onClick={() => setEliminandoGrupo(grupoActivo)} aria-label={`Eliminar ${grupoActivo.nombre}`}><Trash2 size={15} /></Button></div></div>
+          <div className="flex items-center justify-between"><p className="flex items-center gap-2 text-sm font-medium"><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: grupoActivo.color }} /> Categorías micro</p><Button type="button" variant="ghost" size="sm" onClick={() => setCategoriasExpandidas((actual) => !actual)}>{categoriasExpandidas ? "Colapsar" : "Expandir"}</Button></div>
+          {categoriasExpandidas && <div className="space-y-1.5">
+            {categoriasActivas.map((c) => {
+              const monto = valores[c.id] ?? 0;
+              const porcentaje = asignado > 0 ? Math.round((monto / asignado) * 100) : 0;
+              const escala = Math.max(monto, c.gastado, 1);
+              return <div key={c.id} className="rounded-lg px-2 py-2 hover:bg-[var(--muted)]/50"><div className="flex items-center gap-3"><div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><p className="truncate text-sm font-medium">{c.nombre}</p><span className="text-xs text-[var(--muted-foreground)] tabular-nums">{porcentaje}%</span></div><div className="relative mt-1.5 h-1 overflow-hidden rounded-full"><div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${(monto / escala) * 100}%`, backgroundColor: `${grupoActivo.color}33` }} /><div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${(c.gastado / escala) * 100}%`, backgroundColor: grupoActivo.color }} /></div><p className={`mt-1 text-[11px] ${c.gastado > monto ? "text-amber-500" : "text-[var(--muted-foreground)]"}`}>{formatCOP(c.gastado)} gastado{monto <= 0 && c.gastado > 0 ? " · sin presupuesto asignado" : ` de ${formatCOP(monto)}`}</p></div><Input aria-label={`Presupuesto para ${c.nombre}`} className="w-28 text-right font-semibold tabular-nums" placeholder="$ 0" value={monto > 0 ? formatCOP(monto) : ""} onChange={(e) => setValor(c.id, parseCOP(e.target.value))} /><button type="button" onClick={() => abrirCategoria(c)} className="rounded p-1 text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]" aria-label={`Editar ${c.nombre}`}><Pencil size={14} /></button><button type="button" onClick={() => setEliminandoCategoria(c)} className="rounded p-1 text-[var(--muted-foreground)] hover:bg-red-500/10 hover:text-red-500" aria-label={`Eliminar ${c.nombre}`}><Trash2 size={14} /></button></div></div>;
+            })}
+          </div>}
+          <Button type="button" variant="outline" className="w-full" onClick={() => abrirCategoria("nueva")}><Plus size={15} className="mr-1.5" /> Añadir categoría micro</Button>
+        </CardContent>
+      </Card>
 
-      {/* Sobres */}
-      <div className="space-y-3">
-        {items.map((c) => {
-          const monto = valores[c.id] ?? 0;
-          const pct = monto > 0 ? Math.min((c.gastado / monto) * 100, 100) : 0;
-          const sobrepasa = monto > 0 && c.gastado > monto;
-          const cercano = monto > 0 && !sobrepasa && pct >= 80;
-
-          // Proyección de cierre a ritmo actual
-          let proyeccion: number | null = null;
-          if (esMesActual && monto > 0 && c.gastado > 0 && diasTranscurridos > 0) {
-            proyeccion = Math.round((c.gastado / diasTranscurridos) * diasMes);
-          }
-
-          return (
-            <div key={c.id} className="rounded-lg border border-[var(--border)] p-3.5">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center gap-2 w-44 shrink-0">
-                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: c.color }} />
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium truncate">{c.nombre}</p>
-                    <p className="text-[11px] text-[var(--muted-foreground)]">
-                      {c.grupo === "necesidad" ? "necesidad" : "gusto"}
-                      {c.promedio3m > 0 && ` · prom. ${formatCOP(c.promedio3m)}`}
-                    </p>
-                  </div>
-                </div>
-
-                <Input
-                  className="max-w-[150px] tabular-nums"
-                  placeholder="$ 0"
-                  value={monto > 0 ? formatCOP(monto) : ""}
-                  onChange={(e) => setValor(c.id, parseCOP(e.target.value))}
-                />
-
-                <div className="flex-1 min-w-[160px]">
-                  {monto > 0 ? (
-                    <>
-                      <div className="flex items-center justify-between text-[11px] mb-1">
-                        <span className={sobrepasa ? "text-red-500 font-medium" : "text-[var(--muted-foreground)]"}>
-                          {formatCOP(c.gastado)} gastado
-                        </span>
-                        {proyeccion !== null && (
-                          <span className={proyeccion > monto ? "text-red-500 font-medium" : "text-green-600"}>
-                            cierre ~{formatCOP(proyeccion)}
-                          </span>
-                        )}
-                      </div>
-                      <div className="w-full bg-[var(--muted)] rounded-full h-1.5">
-                        <div
-                          className={`h-1.5 rounded-full transition-all ${
-                            sobrepasa ? "bg-red-500" : cercano ? "bg-yellow-500" : "bg-green-500"
-                          }`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </>
-                  ) : c.gastado > 0 ? (
-                    <p className="text-[11px] text-[var(--muted-foreground)]">
-                      {formatCOP(c.gastado)} gastado · sin sobre asignado
-                    </p>
-                  ) : null}
-                </div>
-              </div>
+      {categoriaModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="categoria-title">
+          <form onSubmit={(event) => { event.preventDefault(); guardarCategoria(); }} className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl">
+            <div className="flex items-start justify-between gap-4">
+              <div><h2 id="categoria-title" className="text-lg font-semibold">{categoriaModal === "nueva" ? "Añadir categoría" : "Editar categoría"}</h2><p className="mt-1 text-sm text-[var(--muted-foreground)]">Elige el grupo macro que verá reflejado en la torta.</p></div>
+              <Button type="button" variant="ghost" size="icon" onClick={() => setCategoriaModal(null)} aria-label="Cerrar"><X size={17} /></Button>
             </div>
-          );
-        })}
-      </div>
-
-      <div className="flex items-center gap-3">
-        <Button onClick={guardar} disabled={loading}>
-          {loading ? "Guardando..." : "Guardar presupuesto"}
-        </Button>
-        {guardado && (
-          <span className="flex items-center gap-1 text-sm text-green-600">
-            <Check size={15} /> Guardado
-          </span>
-        )}
-        {sinAsignar < 0 && (
-          <span className="text-xs text-red-500">
-            Asignaste {formatCOP(Math.abs(sinAsignar))} más de lo disponible
-          </span>
-        )}
-      </div>
+            <div className="mt-5 space-y-4">
+              <div className="space-y-1.5"><label htmlFor="nombreCategoria" className="text-sm font-medium">Nombre</label><Input id="nombreCategoria" value={nombreCategoria} onChange={(event) => setNombreCategoria(event.target.value)} placeholder="Ej. Aseo" autoFocus required /></div>
+              <div className="space-y-1.5"><label htmlFor="grupoCategoria" className="text-sm font-medium">Categoría padre</label><Select id="grupoCategoria" value={grupoCategoria} onChange={(event) => setGrupoCategoria(event.target.value)}>{gruposMacro.map((grupo) => <option key={grupo.id} value={grupo.clave}>{grupo.nombre}</option>)}</Select></div>
+              {errorCategoria && <p className="text-sm text-red-500">{errorCategoria}</p>}
+            </div>
+            <div className="mt-6 flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setCategoriaModal(null)}>Cancelar</Button><Button type="submit" disabled={guardandoCategoria}>{guardandoCategoria ? "Guardando..." : "Guardar categoría"}</Button></div>
+          </form>
+        </div>
+      )}
+      <ConfirmDeleteDialog open={!!eliminandoCategoria} title="¿Eliminar esta categoría?" description={eliminandoCategoria ? `“${eliminandoCategoria.nombre}” se eliminará si no tiene movimientos ni subcategorías.` : undefined} onClose={() => setEliminandoCategoria(null)} onConfirm={async () => { if (!eliminandoCategoria) return; try { await eliminarCategoria(eliminandoCategoria.id); setEliminandoCategoria(null); router.refresh(); } catch (error) { setErrorCategoria(error instanceof Error ? error.message : "No pudimos eliminar la categoría."); setCategoriaModal(eliminandoCategoria); setEliminandoCategoria(null); } }} />
+      {grupoModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="grupo-title">
+          <form onSubmit={(event) => { event.preventDefault(); guardarGrupo(); }} className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl">
+            <div className="flex items-start justify-between gap-4"><div><h2 id="grupo-title" className="text-lg font-semibold">{grupoModal === "nuevo" ? "Añadir categoría macro" : "Editar categoría macro"}</h2><p className="mt-1 text-sm text-[var(--muted-foreground)]">Su color identificará el grupo en la torta y sus categorías micro.</p></div><Button type="button" variant="ghost" size="icon" onClick={() => setGrupoModal(null)} aria-label="Cerrar"><X size={17} /></Button></div>
+            <div className="mt-5 space-y-4"><div className="space-y-1.5"><label htmlFor="nombreGrupo" className="text-sm font-medium">Nombre</label><Input id="nombreGrupo" value={nombreGrupo} onChange={(event) => setNombreGrupo(event.target.value)} placeholder="Ej. Inversión" autoFocus required /></div><div className="space-y-1.5"><label htmlFor="colorGrupo" className="text-sm font-medium">Color</label><div className="flex gap-2"><Input id="colorGrupo" type="color" className="w-14 cursor-pointer p-1" value={colorGrupo} onChange={(event) => setColorGrupo(event.target.value)} /><Input value={colorGrupo} onChange={(event) => setColorGrupo(event.target.value)} maxLength={7} /></div></div>{errorGrupo && <p className="text-sm text-red-500">{errorGrupo}</p>}</div>
+            <div className="mt-6 flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setGrupoModal(null)}>Cancelar</Button><Button type="submit" disabled={guardandoGrupo}>{guardandoGrupo ? "Guardando..." : "Guardar grupo"}</Button></div>
+          </form>
+        </div>
+      )}
+      <ConfirmDeleteDialog open={!!eliminandoGrupo} title="¿Eliminar esta categoría macro?" description={eliminandoGrupo ? `“${eliminandoGrupo.nombre}” solo puede eliminarse cuando no tenga categorías micro asociadas.` : undefined} onClose={() => setEliminandoGrupo(null)} onConfirm={async () => { if (!eliminandoGrupo) return; try { await eliminarGrupoPresupuesto(eliminandoGrupo.id); setEliminandoGrupo(null); router.refresh(); } catch (error) { setErrorGrupo(error instanceof Error ? error.message : "No pudimos eliminar el grupo macro."); setGrupoModal(eliminandoGrupo); setEliminandoGrupo(null); } }} />
     </div>
   );
 }

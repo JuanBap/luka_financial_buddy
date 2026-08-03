@@ -8,7 +8,7 @@ function periodoVecino(periodo: string, delta: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
-export function PeriodoNav({ periodo, basePath }: { periodo: string; basePath: string }) {
+export function PeriodoNav({ periodo, basePath, permitirFuturo = false }: { periodo: string; basePath: string; permitirFuturo?: boolean }) {
   const esActual = periodo === periodoActual();
   const sep = basePath.includes("?") ? "&" : "?";
 
@@ -26,10 +26,10 @@ export function PeriodoNav({ periodo, basePath }: { periodo: string; basePath: s
         {esActual && <span className="ml-1.5 inline-block w-1.5 h-1.5 rounded-full bg-green-500 align-middle" />}
       </span>
       <Link
-        href={esActual ? "#" : `${basePath}${sep}periodo=${periodoVecino(periodo, 1)}`}
+        href={esActual && !permitirFuturo ? "#" : `${basePath}${sep}periodo=${periodoVecino(periodo, 1)}`}
         aria-label="Mes siguiente"
         className={`p-1.5 rounded-md transition-colors ${
-          esActual
+          esActual && !permitirFuturo
             ? "text-[var(--border)] pointer-events-none"
             : "hover:bg-[var(--muted)] text-[var(--muted-foreground)]"
         }`}
