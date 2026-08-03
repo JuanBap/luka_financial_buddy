@@ -1,309 +1,241 @@
-import { getFuentes } from "@/server/ingresos";
-import { getMovimientos, getCategorias } from "@/server/gastos";
-import { formatCOP, periodoActual, periodoLabel } from "@/lib/money";
+import { getComponentesIngresos, getFuentes, getIngresosPorPeriodo } from "@/server/ingresos";
+import { getMovimientos } from "@/server/gastos";
+import { getConfigLegal } from "@/server/configuracion";
 import { calcularPrestaciones } from "@/lib/engine/prestaciones";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { formatCOP, periodoActual, periodoLabel } from "@/lib/money";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DonutIngresos, type DonutIngresoSlice } from "@/components/charts/donut-ingresos";
+import { PeriodoNav } from "@/components/periodo-nav";
+import { PageHeader } from "@/components/page-header";
 import { FuenteForm } from "./fuente-form";
 import { FuenteRow } from "./fuente-row";
-import { ExtraForm } from "./extra-form";
 import { PagoRecibidoForm } from "./pago-recibido-form";
+import { PagoCalendarCard } from "./pago-calendar-card";
 import { MovimientoRow } from "../gastos/movimiento-row";
-import { TrendingUp, Gift, PiggyBank, Percent, CalendarClock, Sparkles, Wallet } from "lucide-react";
-import { PageHeader } from "@/components/page-header";
+import { CalendarClock, CircleAlert, Gift, Landmark, TrendingUp, Wallet } from "lucide-react";
+import type { FuenteIngreso } from "@/db/schema";
 
 const PALETA = ["#10b981", "#3b82f6", "#8b5cf6", "#f59e0b", "#ec4899", "#14b8a6"];
 
-function proximaFecha(mes: number, dia: number, hoy: Date): Date {
-  const anio = hoy.getFullYear();
-  const fecha = new Date(anio, mes - 1, dia);
-  if (fecha < hoy) return new Date(anio + 1, mes - 1, dia);
-  return fecha;
+function periodoVecino(periodo: string, delta: number) {
+  const [anio, mes] = periodo.split("-").map(Number);
+  const d = new Date(anio, mes - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
-function labelFecha(d: Date): string {
-  const meses = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
-  return `${d.getDate()} ${meses[d.getMonth()]} ${d.getFullYear()}`;
+function limitesPeriodo(periodo: string) {
+  const [anio, mes] = periodo.split("-").map(Number);
+  const ultimoDia = new Date(anio, mes, 0).getDate();
+  return { desde: `${periodo}-01`, hasta: `${periodo}-${String(ultimoDia).padStart(2, "0")}`, ultimoDia };
 }
 
-function diasFaltantes(d: Date, hoy: Date): number {
-  return Math.ceil((d.getTime() - hoy.getTime()) / (1000 * 60 * 60 * 24));
+function fuenteAplicaEnPeriodo(fuente: FuenteIngreso, periodo: string) {
+  const { hasta } = limitesPeriodo(periodo);
+  return fuente.activa && fuente.recurrente && fuente.fechaInicio <= hasta && (!fuente.fechaFin || fuente.fechaFin >= `${periodo}-01`);
 }
 
-export default async function IngresosPage() {
-  const periodo = periodoActual();
-  const [fuentes, movsMes, categorias] = await Promise.all([getFuentes(), getMovimientos(periodo), getCategorias()]);
-  const extras = movsMes.filter((m) => m.tipo === "ingreso");
-  const totalExtras = extras.reduce((s, m) => s + m.monto, 0);
-  const activas = fuentes.filter((f) => f.activa);
-  const totalMensual = activas.reduce((s, f) => s + f.montoMensual, 0);
-  const salarial = activas.find((f) => f.tipo === "salarial");
-  const prestaciones = salarial
-    ? calcularPrestaciones(salarial.montoMensual, salarial.fechaInicio)
-    : null;
+function esperadoFuente(fuente: FuenteIngreso, periodo: string) {
+  if (!fuenteAplicaEnPeriodo(fuente, periodo)) return 0;
+  const { ultimoDia } = limitesPeriodo(periodo);
+  if (fuente.prorratearPrimerMes && fuente.fechaInicio.startsWith(periodo)) {
+    const diaInicio = Number(fuente.fechaInicio.slice(-2));
+    return Math.round((fuente.montoMensual / ultimoDia) * Math.max(0, ultimoDia - diaInicio + 1));
+  }
+  return fuente.montoMensual;
+}
 
+function ingresosEsperados(fuentes: FuenteIngreso[], periodo: string) {
+  return fuentes.filter((fuente) => fuenteAplicaEnPeriodo(fuente, periodo)).map((fuente) => ({ fuente, monto: esperadoFuente(fuente, periodo) }));
+}
+
+function periodoDeFecha(fecha: string) {
+  return fecha.slice(0, 7);
+}
+
+function fechaEsperada(fuente: FuenteIngreso, periodo: string) {
+  const { ultimoDia } = limitesPeriodo(periodo);
+  return `${periodo}-${String(Math.min(fuente.diaPago, ultimoDia)).padStart(2, "0")}`;
+}
+
+function hoyLocal() {
   const hoy = new Date();
-  const calendario = salarial
-    ? [
-        {
-          nombre: "Prima de servicios",
-          detalle: "primer semestre",
-          fecha: proximaFecha(6, 30, hoy),
-          monto: Math.round(salarial.montoMensual / 2),
-          icono: Gift,
-          color: "#3b82f6",
-        },
-        {
-          nombre: "Prima de servicios",
-          detalle: "segundo semestre",
-          fecha: proximaFecha(12, 20, hoy),
-          monto: Math.round(salarial.montoMensual / 2),
-          icono: Gift,
-          color: "#3b82f6",
-        },
-        {
-          nombre: "Intereses de cesantías",
-          detalle: "te los pagan directo",
-          fecha: proximaFecha(1, 31, hoy),
-          monto: Math.round(salarial.montoMensual * 0.12),
-          icono: Percent,
-          color: "#8b5cf6",
-        },
-        {
-          nombre: "Cesantías",
-          detalle: "consignadas a tu fondo",
-          fecha: proximaFecha(2, 14, hoy),
-          monto: salarial.montoMensual,
-          icono: PiggyBank,
-          color: "#10b981",
-        },
-      ].sort((a, b) => a.fecha.getTime() - b.fecha.getTime())
-    : [];
+  return `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}-${String(hoy.getDate()).padStart(2, "0")}`;
+}
+
+function periodosEntre(inicio: string, fin: string) {
+  const periodos: string[] = [];
+  let cursor = inicio;
+  while (cursor <= fin && periodos.length < 36) {
+    periodos.push(cursor);
+    cursor = periodoVecino(cursor, 1);
+  }
+  return periodos;
+}
+
+export default async function IngresosPage({ searchParams }: { searchParams: Promise<{ periodo?: string }> }) {
+  const params = await searchParams;
+  const periodoDetalle = params.periodo ?? periodoActual();
+  const periodoHoy = periodoActual();
+  const periodoPasado = periodoVecino(periodoHoy, -1);
+  const [fuentes, movimientosTodos, ingresosDetalle, componentes, config] = await Promise.all([
+    getFuentes(),
+    getMovimientos(),
+    getIngresosPorPeriodo(periodoDetalle),
+    getComponentesIngresos(),
+    getConfigLegal(),
+  ]);
+
+  const ingresosPasado = movimientosTodos
+    .filter((movimiento) => movimiento.tipo === "ingreso" && movimiento.fecha.startsWith(periodoPasado))
+    .reduce((total, movimiento) => total + movimiento.monto, 0);
+  const esperadosHoy = ingresosEsperados(fuentes, periodoHoy);
+  const totalEsperadoHoy = esperadosHoy.reduce((total, item) => total + item.monto, 0);
+  const recibidosHoy = movimientosTodos
+    .filter((movimiento) => movimiento.tipo === "ingreso" && movimiento.fecha.startsWith(periodoHoy))
+    .reduce((total, movimiento) => total + movimiento.monto, 0);
+
+  const anioActual = Number(periodoHoy.slice(0, 4));
+  const mesesConIngreso = new Map<string, number>();
+  for (const movimiento of movimientosTodos) {
+    if (movimiento.tipo !== "ingreso" || !movimiento.fecha.startsWith(`${anioActual}-`)) continue;
+    const periodo = movimiento.fecha.slice(0, 7);
+    mesesConIngreso.set(periodo, (mesesConIngreso.get(periodo) ?? 0) + movimiento.monto);
+  }
+  const promedioAnual = mesesConIngreso.size > 0
+    ? Math.round([...mesesConIngreso.values()].reduce((total, monto) => total + monto, 0) / mesesConIngreso.size)
+    : 0;
+
+  const esperadosDetalle = ingresosEsperados(fuentes, periodoDetalle);
+  const totalEsperadoDetalle = esperadosDetalle.reduce((total, item) => total + item.monto, 0);
+  const donutData: DonutIngresoSlice[] = esperadosDetalle.flatMap(({ fuente, monto }) => {
+    if (fuente.tipo !== "salarial" || fuente.montoBonoNeto <= 0 || fuente.montoMensual <= 0) {
+      return [{ name: fuente.nombre, value: monto, color: PALETA[0] }];
+    }
+    const factor = monto / fuente.montoMensual;
+    return [
+      { name: `${fuente.nombre} · salario`, value: Math.round(fuente.montoSalarialNeto * factor), color: PALETA[0] },
+      { name: `${fuente.nombre} · bono`, value: Math.round(fuente.montoBonoNeto * factor), color: PALETA[3] },
+    ];
+  }).filter((item) => item.value > 0);
+  const totalRecibidoDetalle = ingresosDetalle.reduce((total, movimiento) => total + movimiento.monto, 0);
+  const tieneIngresosRegistrados = movimientosTodos.some((movimiento) => movimiento.tipo === "ingreso");
+  const fuentePorId = new Map(fuentes.map((fuente) => [fuente.id, fuente]));
+  const componentesPorMovimiento = new Map<number, typeof componentes>();
+  for (const componente of componentes) {
+    const actuales = componentesPorMovimiento.get(componente.movimientoId) ?? [];
+    actuales.push(componente);
+    componentesPorMovimiento.set(componente.movimientoId, actuales);
+  }
+  const recurrentes = fuentes.filter((fuente) => fuente.activa && fuente.recurrente);
+  const laborales = recurrentes.filter((fuente) => fuente.tipo === "salarial" && fuente.contratoTipo !== "prestacion_servicios");
+  const fechaHoy = hoyLocal();
+  const pendientes = recurrentes.flatMap((fuente) =>
+    periodosEntre(periodoDeFecha(fuente.fechaInicio), periodoHoy)
+      .filter((periodo) => fuenteAplicaEnPeriodo(fuente, periodo))
+      .map((periodo) => ({
+        factor: fuente.montoMensual > 0 ? esperadoFuente(fuente, periodo) / fuente.montoMensual : 1,
+        fuenteId: fuente.id,
+        nombre: fuente.nombre,
+        periodo,
+        monto: esperadoFuente(fuente, periodo),
+        fechaEsperada: fechaEsperada(fuente, periodo),
+        montoSalarial: 0,
+        montoBono: 0,
+        financiaMesSiguiente: fuente.financiaMesSiguiente,
+      }))
+      .map((ingreso) => ({
+        ...ingreso,
+        montoSalarial: Math.round((fuente.montoSalarialNeto || fuente.montoMensual) * ingreso.factor),
+        montoBono: Math.round(fuente.montoBonoNeto * ingreso.factor),
+      }))
+      .filter((ingreso) => ingreso.fechaEsperada <= fechaHoy)
+      .filter((ingreso) => !movimientosTodos.some((movimiento) =>
+        movimiento.tipo === "ingreso" && movimiento.fuenteIngresoId === ingreso.fuenteId &&
+        (movimiento.periodoIngreso === ingreso.periodo || (!movimiento.periodoIngreso && movimiento.fecha.startsWith(ingreso.periodo)))
+      ))
+  ).sort((a, b) => a.fechaEsperada.localeCompare(b.fechaEsperada));
+  const proximos = recurrentes
+    .filter((fuente) => fuenteAplicaEnPeriodo(fuente, periodoHoy))
+    .map((fuente) => {
+      const monto = esperadoFuente(fuente, periodoHoy);
+      const factor = fuente.montoMensual > 0 ? monto / fuente.montoMensual : 1;
+      return { fuenteId: fuente.id, nombre: fuente.nombre, periodo: periodoHoy, monto, fechaEsperada: fechaEsperada(fuente, periodoHoy), montoSalarial: Math.round((fuente.montoSalarialNeto || fuente.montoMensual) * factor), montoBono: Math.round(fuente.montoBonoNeto * factor), financiaMesSiguiente: fuente.financiaMesSiguiente };
+    })
+    .filter((ingreso) => ingreso.fechaEsperada > fechaHoy)
+    .sort((a, b) => a.fechaEsperada.localeCompare(b.fechaEsperada));
+  const siguientePago = proximos[0]?.fechaEsperada ?? pendientes[0]?.fechaEsperada;
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        icon={TrendingUp}
-        tint="#22c55e"
-        title="Ingresos"
-        subtitle="Fuentes de ingreso y prestaciones sociales"
-      />
+      <PageHeader icon={TrendingUp} tint="#22c55e" title="Ingresos" subtitle="Lo que recibiste, lo que esperas y de dónde viene">
+        <FuenteForm config={config} />
+      </PageHeader>
 
-      {/* Registrar pago neto recibido */}
-      <Card className="border-emerald-300 dark:border-emerald-800">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Wallet size={16} className="text-emerald-500" />
-            ¿Cuánto te llegó este mes?
-          </CardTitle>
-          <CardDescription>
-            Si tu pago no coincide con el cálculo automático (mes parcial, horas extra, un
-            descuento distinto), registra aquí directamente el neto que te llegó a la cuenta.
-            Esto queda como tu ingreso real de {periodoLabel(periodo)}, sin depender del bruto.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <PagoRecibidoForm />
-        </CardContent>
-      </Card>
-
-      {/* Stats */}
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
-              <TrendingUp size={14} /> Total mensual
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-xl font-bold">{formatCOP(totalMensual)}</p>
-            <p className="text-xs text-[var(--muted-foreground)] mt-1">
-              {activas.length} fuente{activas.length !== 1 ? "s" : ""}
-            </p>
-          </CardContent>
-        </Card>
-        {prestaciones && (
-          <>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
-                  <Gift size={14} /> Prima causada
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-xl font-bold text-blue-500">{formatCOP(prestaciones.primaCausada)}</p>
-                <p className="text-xs text-[var(--muted-foreground)] mt-1">acumulada del semestre</p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
-                  <PiggyBank size={14} /> Cesantías causadas
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-xl font-bold text-emerald-500">{formatCOP(prestaciones.cesantiasCausadas)}</p>
-                <p className="text-xs text-[var(--muted-foreground)] mt-1">acumuladas del año</p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
-                  <Percent size={14} /> Int. cesantías
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-xl font-bold text-violet-500">{formatCOP(prestaciones.interesesCesantias)}</p>
-                <p className="text-xs text-[var(--muted-foreground)] mt-1">12% anual</p>
-              </CardContent>
-            </Card>
-          </>
-        )}
-      </div>
-
-      {/* Composición del ingreso */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Composición del ingreso</CardTitle>
-          <CardDescription>
-            Solo la parte salarial genera prima, cesantías y aportes. Los bonos no salariales no cuentan para prestaciones.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {activas.length === 0 ? (
-            <p className="text-sm text-[var(--muted-foreground)] text-center py-6">
-              No hay fuentes registradas aún. Agrega tu salario abajo para empezar.
-            </p>
-          ) : (
-            <div className="space-y-5">
-              {/* Barra apilada */}
-              <div>
-                <div className="flex w-full h-4 rounded-full overflow-hidden gap-px">
-                  {activas.map((f, i) => (
-                    <div
-                      key={f.id}
-                      className="h-full transition-all"
-                      style={{
-                        width: `${(f.montoMensual / totalMensual) * 100}%`,
-                        backgroundColor: PALETA[i % PALETA.length],
-                      }}
-                      title={`${f.nombre}: ${formatCOP(f.montoMensual)}`}
-                    />
-                  ))}
-                </div>
-                <div className="flex flex-wrap gap-x-5 gap-y-1.5 mt-3">
-                  {activas.map((f, i) => (
-                    <div key={f.id} className="flex items-center gap-1.5 text-xs">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full"
-                        style={{ backgroundColor: PALETA[i % PALETA.length] }}
-                      />
-                      <span className="text-[var(--muted-foreground)]">{f.nombre}</span>
-                      <span className="font-semibold tabular-nums">
-                        {Math.round((f.montoMensual / totalMensual) * 100)}%
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Lista de fuentes */}
-              <div className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
-                {activas.map((f) => (
-                  <FuenteRow key={f.id} fuente={f} />
-                ))}
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Ingresos registrados del mes */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                <Sparkles size={16} className="text-amber-400" />
-                Ingresos registrados de {periodoLabel(periodo)}
-              </CardTitle>
-              <CardDescription className="mt-1.5">
-                Todo lo que llegó este mes: el pago neto de arriba, regalos, ventas, trabajos puntuales
-              </CardDescription>
-            </div>
-            {totalExtras > 0 && (
-              <span className="text-lg font-bold text-green-600 tabular-nums">
-                +{formatCOP(totalExtras)}
-              </span>
-            )}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <ExtraForm />
-          {extras.length > 0 && (
-            <div className="divide-y divide-[var(--border)] border-t border-[var(--border)] pt-1">
-              {extras.map((m) => (
-                <MovimientoRow key={m.id} movimiento={m} categorias={categorias} />
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Calendario de prestaciones */}
-      {calendario.length > 0 && (
-        <Card>
+      {!tieneIngresosRegistrados && (
+        <Card className="border-sky-200 dark:border-sky-900">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <CalendarClock size={16} className="text-[var(--muted-foreground)]" />
-              Próximos pagos de prestaciones
-            </CardTitle>
-            <CardDescription>
-              Dinero extra que recibirás además de tu salario, ordenado por fecha
-            </CardDescription>
+            <CardTitle className="flex items-center gap-2"><CircleAlert size={17} className="text-sky-500" /> Guía rápida antes de tu primer pago</CardTitle>
+            <CardDescription>Primero configura <strong>cómo</strong> te pagan. Así Luka sabe qué proyectar cada mes y qué conceptos generan prestaciones.</CardDescription>
           </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-3">
-              {calendario.map((item, i) => {
-                const Icono = item.icono;
-                const dias = diasFaltantes(item.fecha, hoy);
-                return (
-                  <div
-                    key={i}
-                    className="flex items-center gap-3 rounded-lg border border-[var(--border)] p-3.5"
-                  >
-                    <div
-                      className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
-                      style={{ backgroundColor: `${item.color}1f` }}
-                    >
-                      <Icono size={17} style={{ color: item.color }} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium truncate">{item.nombre}</p>
-                      <p className="text-xs text-[var(--muted-foreground)]">
-                        {labelFecha(item.fecha)} · {item.detalle}
-                      </p>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <p className="text-sm font-bold tabular-nums">{formatCOP(item.monto)}</p>
-                      <p className="text-xs text-[var(--muted-foreground)]">en {dias} días</p>
-                    </div>
-                  </div>
-                );
-              })}
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="rounded-lg border border-[var(--border)] p-4">
+                <div className="flex items-center gap-2 text-sm font-medium"><Landmark size={16} className="text-emerald-500" /> Nómina laboral</div>
+                <p className="text-xs text-[var(--muted-foreground)] mt-2">Elige término fijo o indefinido. Registra el neto mensual y la base contractual bruta para calcular prima y cesantías.</p>
+              </div>
+              <div className="rounded-lg border border-[var(--border)] p-4">
+                <div className="flex items-center gap-2 text-sm font-medium"><Gift size={16} className="text-amber-500" /> Bono dentro de la nómina</div>
+                <p className="text-xs text-[var(--muted-foreground)] mt-2">Añádelo como componente fijo de la misma plantilla. El pago llega junto, pero el bono no genera prima ni cesantías.</p>
+              </div>
+              <div className="rounded-lg border border-[var(--border)] p-4">
+                <div className="flex items-center gap-2 text-sm font-medium"><Wallet size={16} className="text-violet-500" /> Prima y extras</div>
+                <p className="text-xs text-[var(--muted-foreground)] mt-2">Cuando confirmes un pago podrás añadir la prima. Regalos o ventas se registran como ingresos extraordinarios.</p>
+              </div>
+            </div>
+            <div className="rounded-lg bg-sky-50 dark:bg-sky-950/30 p-3 text-sm text-sky-950 dark:text-sky-100">
+              <strong>En resumen:</strong> crea una sola plantilla de nómina y agrega dentro de ella la parte salarial y el bono fijo. Luka registrará una sola transferencia con el desglose correcto y podrá asignarla al presupuesto del mes siguiente.
             </div>
           </CardContent>
         </Card>
       )}
 
-      {/* Formulario */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <Card><CardContent className="pt-5"><div className="flex items-center gap-2 text-xs font-medium text-[var(--muted-foreground)]"><CalendarClock size={14} /> Tus ingresos del mes pasado</div><p className="text-xl font-bold tabular-nums mt-2">{formatCOP(ingresosPasado)}</p><p className="text-xs text-[var(--muted-foreground)] mt-1">Recibidos en {periodoLabel(periodoPasado)}</p></CardContent></Card>
+        <Card className="border-emerald-300 dark:border-emerald-800"><CardContent className="pt-5"><div className="flex items-center gap-2 text-xs font-medium text-[var(--muted-foreground)]"><Landmark size={14} /> Tus ingresos esperados este mes</div><p className="text-xl font-bold text-emerald-600 tabular-nums mt-2">{formatCOP(totalEsperadoHoy)}</p><p className="text-xs text-[var(--muted-foreground)] mt-1">{formatCOP(recibidosHoy)} recibido · {formatCOP(Math.max(0, totalEsperadoHoy - recibidosHoy))} pendiente</p></CardContent></Card>
+        <Card><CardContent className="pt-5"><div className="flex items-center gap-2 text-xs font-medium text-[var(--muted-foreground)]"><TrendingUp size={14} /> Tu promedio de ingresos en el año</div><p className="text-xl font-bold tabular-nums mt-2">{formatCOP(promedioAnual)}</p><p className="text-xs text-[var(--muted-foreground)] mt-1">Promedio de {mesesConIngreso.size || 0} mes{mesesConIngreso.size === 1 ? "" : "es"} con ingresos registrados</p></CardContent></Card>
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,.85fr)] gap-6">
+        <Card className="border-emerald-300 dark:border-emerald-800">
+          <CardHeader><CardTitle className="flex items-center gap-2"><Wallet size={17} className="text-emerald-500" /> Confirma lo que te llegó</CardTitle><CardDescription>Luka separa el mes al que corresponde el pago de la fecha en que lo recibiste. Así no tienes que adivinar qué fecha usar.</CardDescription></CardHeader>
+          <CardContent><PagoRecibidoForm pendientes={pendientes} proximos={proximos} /></CardContent>
+        </Card>
+        <PagoCalendarCard hoy={fechaHoy} fechaPago={siguientePago} />
+      </div>
+
       <Card>
         <CardHeader>
-          <CardTitle>Agregar fuente de ingreso</CardTitle>
+          <div className="flex items-center justify-between gap-3 flex-wrap"><div><CardTitle>Composición y registros</CardTitle><CardDescription>La torta muestra los ingresos esperados; la lista conserva los ingresos realmente recibidos.</CardDescription></div><PeriodoNav periodo={periodoDetalle} basePath="/ingresos" /></div>
         </CardHeader>
-        <CardContent>
-          <FuenteForm />
+        <CardContent className="grid grid-cols-1 lg:grid-cols-[minmax(0,.85fr)_minmax(0,1.15fr)] gap-7">
+          <div className="lg:pr-7 lg:border-r border-[var(--border)]"><h3 className="text-sm font-medium mb-1">Composición esperada · {periodoLabel(periodoDetalle)}</h3><p className="text-xs text-[var(--muted-foreground)] mb-4">Incluye reglas recurrentes activas; el primer mes puede estar prorrateado.</p><DonutIngresos data={donutData} total={totalEsperadoDetalle} /></div>
+          <div className="min-w-0"><div className="flex items-center justify-between gap-3 mb-3"><div><h3 className="text-sm font-medium">Tus registros de ingresos</h3><p className="text-xs text-[var(--muted-foreground)]">Corresponden a {periodoLabel(periodoDetalle)}, aunque hayan llegado otro día</p></div><span className="font-semibold text-green-600 tabular-nums">+{formatCOP(totalRecibidoDetalle)}</span></div>{ingresosDetalle.length === 0 ? <p className="text-sm text-[var(--muted-foreground)] text-center py-10">Aún no registras ingresos correspondientes a este periodo.</p> : <div className="divide-y divide-[var(--border)] max-h-[330px] overflow-y-auto pr-1">{ingresosDetalle.map((movimiento) => <MovimientoRow key={movimiento.id} movimiento={movimiento} fuenteIngreso={movimiento.fuenteIngresoId ? fuentePorId.get(movimiento.fuenteIngresoId) : undefined} componentesIngreso={componentesPorMovimiento.get(movimiento.id)} />)}</div>}</div>
         </CardContent>
       </Card>
+
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+        <Card>
+          <CardHeader><CardTitle>Ingresos recurrentes</CardTitle><CardDescription>Estas reglas generan tus expectativas mensuales. Editarlas no cambia los pagos históricos ya registrados.</CardDescription></CardHeader>
+          <CardContent>{recurrentes.length === 0 ? <p className="text-sm text-[var(--muted-foreground)] text-center py-5">Aún no tienes ingresos recurrentes. Agrega tu plantilla de nómina para ver proyecciones.</p> : <div className="divide-y divide-[var(--border)]">{recurrentes.map((fuente) => <FuenteRow key={fuente.id} fuente={fuente} />)}</div>}</CardContent>
+        </Card>
+
+        {laborales.length > 0 && (
+          <Card>
+            <CardHeader><CardTitle className="flex items-center gap-2"><Gift size={16} className="text-blue-500" /> Prestaciones causadas</CardTitle><CardDescription>Se estiman con la base contractual bruta y la fecha de inicio de cada contrato laboral.</CardDescription></CardHeader>
+            <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-3">{laborales.map((fuente) => { const basePrestacional = Math.round((fuente.montoBrutoMensual || fuente.montoMensual) * (fuente.pctPrestacional || 1)); const prestaciones = calcularPrestaciones(basePrestacional, fuente.fechaInicio); return <div key={fuente.id} className="rounded-lg border border-[var(--border)] p-4"><p className="font-medium text-sm">{fuente.nombre}</p><p className="text-xs text-[var(--muted-foreground)] mt-1">Base prestacional: {formatCOP(basePrestacional)}</p><div className="mt-3 grid grid-cols-2 gap-3 text-sm"><div><p className="text-xs text-[var(--muted-foreground)]">Prima causada</p><p className="font-semibold text-blue-500">{formatCOP(prestaciones.primaCausada)}</p></div><div><p className="text-xs text-[var(--muted-foreground)]">Cesantías</p><p className="font-semibold text-emerald-600">{formatCOP(prestaciones.cesantiasCausadas)}</p></div></div></div>; })}</CardContent>
+          </Card>
+        )}
+      </div>
     </div>
   );
 }
