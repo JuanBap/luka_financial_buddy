@@ -1,6 +1,6 @@
 import { db } from "./index";
 import * as schema from "./schema";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 let ran = false;
 
@@ -80,8 +80,27 @@ export function ensureDb() {
     nombre TEXT NOT NULL,
     padre_id INTEGER,
     color TEXT NOT NULL DEFAULT '#64748b',
-    icono TEXT NOT NULL DEFAULT 'circle'
+    icono TEXT NOT NULL DEFAULT 'circle',
+    grupo_macro TEXT NOT NULL DEFAULT 'gusto'
   )`);
+  const columnasCategorias = db.all(sql`PRAGMA table_info(categorias)`) as { name: string }[];
+  const necesitaMigrarGrupos = !columnasCategorias.some((c) => c.name === "grupo_macro");
+  if (necesitaMigrarGrupos) {
+    db.run(sql`ALTER TABLE categorias ADD COLUMN grupo_macro TEXT NOT NULL DEFAULT 'gusto'`);
+    db.run(sql`UPDATE categorias SET grupo_macro = 'necesidad' WHERE padre_id IS NULL AND nombre IN ('Vivienda', 'Alimentación', 'Transporte', 'Salud', 'Educación')`);
+    db.run(sql`UPDATE categorias SET grupo_macro = 'ahorro' WHERE padre_id IS NULL AND nombre IN ('Ahorro', 'Inversión')`);
+  }
+
+  db.run(sql`CREATE TABLE IF NOT EXISTS grupos_presupuesto (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    clave TEXT NOT NULL UNIQUE,
+    nombre TEXT NOT NULL,
+    color TEXT NOT NULL,
+    orden INTEGER NOT NULL DEFAULT 0
+  )`);
+  db.run(sql`INSERT OR IGNORE INTO grupos_presupuesto (clave, nombre, color, orden) VALUES ('necesidad', 'Necesidades básicas', '#38bdf8', 1)`);
+  db.run(sql`INSERT OR IGNORE INTO grupos_presupuesto (clave, nombre, color, orden) VALUES ('gusto', 'Gustos', '#ec4899', 2)`);
+  db.run(sql`INSERT OR IGNORE INTO grupos_presupuesto (clave, nombre, color, orden) VALUES ('ahorro', 'Ahorro', '#10b981', 3)`);
 
   db.run(sql`CREATE TABLE IF NOT EXISTS movimientos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -92,6 +111,9 @@ export function ensureDb() {
     fuente_ingreso_id INTEGER,
     periodo_ingreso TEXT,
     periodo_presupuesto TEXT,
+    titulo TEXT,
+    es_ahorro INTEGER NOT NULL DEFAULT 0,
+    cuenta_ahorro_id INTEGER,
     nota TEXT
   )`);
 
@@ -101,6 +123,15 @@ export function ensureDb() {
   }
   if (!columnasMovimientos.some((c) => c.name === "periodo_presupuesto")) {
     db.run(sql`ALTER TABLE movimientos ADD COLUMN periodo_presupuesto TEXT`);
+  }
+  if (!columnasMovimientos.some((c) => c.name === "titulo")) {
+    db.run(sql`ALTER TABLE movimientos ADD COLUMN titulo TEXT`);
+  }
+  if (!columnasMovimientos.some((c) => c.name === "es_ahorro")) {
+    db.run(sql`ALTER TABLE movimientos ADD COLUMN es_ahorro INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!columnasMovimientos.some((c) => c.name === "cuenta_ahorro_id")) {
+    db.run(sql`ALTER TABLE movimientos ADD COLUMN cuenta_ahorro_id INTEGER`);
   }
 
   db.run(sql`CREATE TABLE IF NOT EXISTS componentes_ingreso (
@@ -112,12 +143,35 @@ export function ensureDb() {
     genera_prestaciones INTEGER NOT NULL DEFAULT 0
   )`);
 
+  db.run(sql`CREATE TABLE IF NOT EXISTS gastos_recurrentes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    titulo TEXT NOT NULL,
+    monto INTEGER NOT NULL,
+    categoria_id INTEGER,
+    frecuencia_meses INTEGER NOT NULL DEFAULT 1,
+    dia_cobro INTEGER NOT NULL DEFAULT 1,
+    fecha_inicio TEXT NOT NULL,
+    nota TEXT,
+    activa INTEGER NOT NULL DEFAULT 1
+  )`);
+
+  db.run(sql`CREATE TABLE IF NOT EXISTS pagos_gasto_recurrente (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    gasto_recurrente_id INTEGER NOT NULL,
+    periodo TEXT NOT NULL,
+    estado TEXT NOT NULL DEFAULT 'pendiente',
+    fecha_pago TEXT,
+    movimiento_id INTEGER
+  )`);
+  db.run(sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_pago_gasto_recurrente_periodo ON pagos_gasto_recurrente(gasto_recurrente_id, periodo)`);
+
   db.run(sql`CREATE TABLE IF NOT EXISTS presupuestos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     categoria_id INTEGER NOT NULL,
     periodo TEXT NOT NULL,
     monto INTEGER NOT NULL
   )`);
+  db.run(sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_presupuesto_categoria_periodo ON presupuestos(categoria_id, periodo)`);
 
   db.run(sql`CREATE TABLE IF NOT EXISTS deudas (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -169,8 +223,11 @@ export function ensureDb() {
     fecha TEXT NOT NULL,
     tipo TEXT NOT NULL,
     monto INTEGER NOT NULL,
-    nota TEXT
+    nota TEXT,
+    movimiento_id INTEGER
   )`);
+  const columnasMovimientosAhorro = db.all(sql`PRAGMA table_info(movimientos_ahorro)`) as { name: string }[];
+  if (!columnasMovimientosAhorro.some((c) => c.name === "movimiento_id")) db.run(sql`ALTER TABLE movimientos_ahorro ADD COLUMN movimiento_id INTEGER`);
 
   db.run(sql`CREATE TABLE IF NOT EXISTS facturas (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -202,8 +259,11 @@ export function ensureDb() {
     fecha TEXT NOT NULL,
     cantidad_usd REAL NOT NULL,
     trm_compra REAL NOT NULL,
-    nota TEXT
+    nota TEXT,
+    movimiento_id INTEGER
   )`);
+  const columnasComprasUsd = db.all(sql`PRAGMA table_info(compras_usd)`) as { name: string }[];
+  if (!columnasComprasUsd.some((c) => c.name === "movimiento_id")) db.run(sql`ALTER TABLE compras_usd ADD COLUMN movimiento_id INTEGER`);
 
   db.run(sql`CREATE TABLE IF NOT EXISTS acciones (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -252,16 +312,16 @@ export function ensureDb() {
   const existingCats = db.select().from(schema.categorias).all();
   if (existingCats.length === 0) {
     const rootCats = [
-      { nombre: "Vivienda", color: "#3b82f6", icono: "home" },
-      { nombre: "Alimentación", color: "#22c55e", icono: "utensils" },
-      { nombre: "Transporte", color: "#f59e0b", icono: "car" },
-      { nombre: "Salud", color: "#ef4444", icono: "heart" },
-      { nombre: "Educación", color: "#8b5cf6", icono: "book-open" },
-      { nombre: "Entretenimiento", color: "#ec4899", icono: "tv" },
-      { nombre: "Ropa", color: "#14b8a6", icono: "shopping-bag" },
-      { nombre: "Aportes", color: "#6366f1", icono: "shield" },
-      { nombre: "Deudas", color: "#f97316", icono: "credit-card" },
-      { nombre: "Otros", color: "#64748b", icono: "more-horizontal" },
+      { nombre: "Vivienda", color: "#3b82f6", icono: "home", grupoMacro: "necesidad" },
+      { nombre: "Alimentación", color: "#22c55e", icono: "utensils", grupoMacro: "necesidad" },
+      { nombre: "Transporte", color: "#f59e0b", icono: "car", grupoMacro: "necesidad" },
+      { nombre: "Salud", color: "#ef4444", icono: "heart", grupoMacro: "necesidad" },
+      { nombre: "Educación", color: "#8b5cf6", icono: "book-open", grupoMacro: "necesidad" },
+      { nombre: "Entretenimiento", color: "#ec4899", icono: "tv", grupoMacro: "gusto" },
+      { nombre: "Ropa", color: "#14b8a6", icono: "shopping-bag", grupoMacro: "gusto" },
+      { nombre: "Aportes", color: "#6366f1", icono: "shield", grupoMacro: "gusto" },
+      { nombre: "Deudas", color: "#f97316", icono: "credit-card", grupoMacro: "gusto" },
+      { nombre: "Otros", color: "#64748b", icono: "more-horizontal", grupoMacro: "gusto" },
     ] as const;
 
     for (const cat of rootCats) {
@@ -295,4 +355,46 @@ export function ensureDb() {
       }
     }
   }
+
+  // Mantiene el catálogo inicial útil también para bases creadas antes de que
+  // existiera la taxonomía detallada. No borra categorías ni movimientos.
+  const asegurarRaiz = (nombre: string, color: string, icono: string, grupoMacro = "gusto") => {
+    const existente = db.select().from(schema.categorias)
+      .where(sql`${schema.categorias.nombre} = ${nombre} AND ${schema.categorias.padreId} IS NULL`).get();
+    if (existente) return existente.id;
+    return Number(db.insert(schema.categorias).values({ nombre, color, icono, padreId: null, grupoMacro }).run().lastInsertRowid);
+  };
+  const viviendaId = asegurarRaiz("Vivienda", "#3b82f6", "home", "necesidad");
+  const alimentacionId = asegurarRaiz("Alimentación", "#22c55e", "utensils", "necesidad");
+  const transporteId = asegurarRaiz("Transporte", "#f59e0b", "car", "necesidad");
+  const saludId = asegurarRaiz("Salud", "#ef4444", "heart", "necesidad");
+  const entretenimientoId = asegurarRaiz("Entretenimiento", "#ec4899", "tv");
+  const ropaId = asegurarRaiz("Ropa", "#14b8a6", "shopping-bag");
+  const tecnologiaId = asegurarRaiz("Tecnología", "#6366f1", "laptop");
+  asegurarRaiz("Ayudas", "#0ea5e9", "hand-heart");
+  asegurarRaiz("Ahorro", "#10b981", "piggy-bank", "ahorro");
+
+  const renombrarSubcategoria = (anterior: string, siguiente: string, padreId: number, nuevoPadreId = padreId) => {
+    const categoria = db.select().from(schema.categorias).where(sql`${schema.categorias.nombre} = ${anterior} AND ${schema.categorias.padreId} = ${padreId}`).get();
+    if (categoria) db.update(schema.categorias).set({ nombre: siguiente, padreId: nuevoPadreId }).where(eq(schema.categorias.id, categoria.id)).run();
+  };
+  renombrarSubcategoria("Arriendo/Hipoteca", "Arriendo", viviendaId);
+  renombrarSubcategoria("Internet/TV", "Internet", viviendaId);
+  renombrarSubcategoria("Médico/Clínica", "Cita médica", saludId);
+  renombrarSubcategoria("Restaurantes", "Salidas con amigos", alimentacionId, entretenimientoId);
+
+  const asegurarSubcategoria = (nombre: string, padreId: number, color: string, icono: string) => {
+    const existente = db.select().from(schema.categorias).where(sql`${schema.categorias.nombre} = ${nombre} AND ${schema.categorias.padreId} = ${padreId}`).get();
+    if (!existente) db.insert(schema.categorias).values({ nombre, padreId, color, icono }).run();
+  };
+  const subcategorias = [
+    ["Arriendo", viviendaId, "#3b82f6", "home"], ["Hipoteca", viviendaId, "#3b82f6", "landmark"], ["Servicios públicos", viviendaId, "#3b82f6", "zap"], ["Internet", viviendaId, "#3b82f6", "wifi"], ["TV", viviendaId, "#3b82f6", "tv"], ["Pospago móvil", viviendaId, "#3b82f6", "smartphone"],
+    ["Mercado", alimentacionId, "#22c55e", "shopping-cart"], ["Suplementos", alimentacionId, "#22c55e", "package-plus"],
+    ["Gasolina", transporteId, "#f59e0b", "fuel"], ["Transporte público", transporteId, "#f59e0b", "bus"], ["Movilidad on-demand", transporteId, "#f59e0b", "car-front"],
+    ["Cita médica", saludId, "#ef4444", "stethoscope"], ["Medicamentos", saludId, "#ef4444", "pill"], ["Tratamientos", saludId, "#ef4444", "heart-pulse"], ["Plan complementario de salud", saludId, "#ef4444", "shield-plus"],
+    ["Suscripciones", entretenimientoId, "#ec4899", "play"], ["Salidas con amigos", entretenimientoId, "#ec4899", "utensils"],
+    ["Ropa interior", ropaId, "#14b8a6", "shirt"], ["Ropa", ropaId, "#14b8a6", "shirt"], ["Zapatos", ropaId, "#14b8a6", "footprints"],
+    ["Hardware y periféricos", tecnologiaId, "#6366f1", "monitor"], ["Software y apps", tecnologiaId, "#6366f1", "app-window"], ["Videojuegos", tecnologiaId, "#6366f1", "gamepad-2"], ["Reparaciones y soporte", tecnologiaId, "#6366f1", "wrench"], ["Cursos y herramientas digitales", tecnologiaId, "#6366f1", "graduation-cap"],
+  ] as const;
+  for (const [nombre, padreId, color, icono] of subcategorias) asegurarSubcategoria(nombre, padreId, color, icono);
 }

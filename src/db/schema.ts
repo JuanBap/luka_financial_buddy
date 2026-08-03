@@ -68,6 +68,15 @@ export const categorias = sqliteTable("categorias", {
   padreId: integer("padre_id"),
   color: text("color").notNull().default("#64748b"),
   icono: text("icono").notNull().default("circle"),
+  grupoMacro: text("grupo_macro").notNull().default("gusto"),
+});
+
+export const gruposPresupuesto = sqliteTable("grupos_presupuesto", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  clave: text("clave").notNull().unique(),
+  nombre: text("nombre").notNull(),
+  color: text("color").notNull(),
+  orden: integer("orden").notNull().default(0),
 });
 
 export const movimientos = sqliteTable("movimientos", {
@@ -81,6 +90,9 @@ export const movimientos = sqliteTable("movimientos", {
   // de llegada: una nómina de julio se puede registrar el 3 de agosto.
   periodoIngreso: text("periodo_ingreso"),
   periodoPresupuesto: text("periodo_presupuesto"),
+  titulo: text("titulo"),
+  esAhorro: integer("es_ahorro", { mode: "boolean" }).notNull().default(false),
+  cuentaAhorroId: integer("cuenta_ahorro_id"),
   nota: text("nota"),
 });
 
@@ -93,6 +105,27 @@ export const componentesIngreso = sqliteTable("componentes_ingreso", {
   generaPrestaciones: integer("genera_prestaciones", { mode: "boolean" })
     .notNull()
     .default(false),
+});
+
+export const gastosRecurrentes = sqliteTable("gastos_recurrentes", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  titulo: text("titulo").notNull(),
+  monto: integer("monto").notNull(),
+  categoriaId: integer("categoria_id"),
+  frecuenciaMeses: integer("frecuencia_meses").notNull().default(1),
+  diaCobro: integer("dia_cobro").notNull().default(1),
+  fechaInicio: text("fecha_inicio").notNull(),
+  nota: text("nota"),
+  activa: integer("activa", { mode: "boolean" }).notNull().default(true),
+});
+
+export const pagosGastoRecurrente = sqliteTable("pagos_gasto_recurrente", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  gastoRecurrenteId: integer("gasto_recurrente_id").notNull(),
+  periodo: text("periodo").notNull(),
+  estado: text("estado", { enum: ["pendiente", "pagado"] }).notNull().default("pendiente"),
+  fechaPago: text("fecha_pago"),
+  movimientoId: integer("movimiento_id"),
 });
 
 export const presupuestos = sqliteTable("presupuestos", {
@@ -159,6 +192,7 @@ export const movimientosAhorro = sqliteTable("movimientos_ahorro", {
   tipo: text("tipo", { enum: ["deposito", "retiro"] }).notNull(),
   monto: integer("monto").notNull(),
   nota: text("nota"),
+  movimientoId: integer("movimiento_id"),
 });
 
 export const facturas = sqliteTable("facturas", {
@@ -198,6 +232,7 @@ export const comprasUsd = sqliteTable("compras_usd", {
   // TRM (COP por USD) vigente el día de la compra
   trmCompra: real("trm_compra").notNull(),
   nota: text("nota"),
+  movimientoId: integer("movimiento_id"),
 });
 
 export const acciones = sqliteTable("acciones", {
@@ -223,6 +258,8 @@ export type FuenteIngreso = typeof fuentesIngreso.$inferSelect;
 export type Categoria = typeof categorias.$inferSelect;
 export type Movimiento = typeof movimientos.$inferSelect;
 export type ComponenteIngreso = typeof componentesIngreso.$inferSelect;
+export type GastoRecurrente = typeof gastosRecurrentes.$inferSelect;
+export type PagoGastoRecurrente = typeof pagosGastoRecurrente.$inferSelect;
 export type Presupuesto = typeof presupuestos.$inferSelect;
 export type Deuda = typeof deudas.$inferSelect;
 export type PagoDeuda = typeof pagosDeuda.$inferSelect;

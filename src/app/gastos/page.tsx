@@ -1,13 +1,18 @@
-import { getMovimientos, getCategorias } from "@/server/gastos";
+import { getMovimientos, getCategorias, getGastosFijosPeriodo, getIngresosParaPresupuesto } from "@/server/gastos";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { formatCOP, periodoActual, periodoLabel } from "@/lib/money";
+import { periodoActual, periodoLabel } from "@/lib/money";
 import { MovimientoForm } from "./movimiento-form";
+import { GastosFijosCard } from "./gastos-fijos-card";
 import { MovimientoRow } from "./movimiento-row";
-import { DonutGastos, type DonutSlice } from "@/components/charts/donut-gastos";
+import { type DonutSlice } from "@/components/charts/donut-gastos";
+import { GastosBreakdownCard } from "./gastos-breakdown-card";
+import { GastosPrivacidadProvider } from "./gastos-privacidad";
+import { GastosSummaryCards } from "./gastos-summary-cards";
+import { MovimientosDescripcion, TotalDiaProtegido } from "./movimientos-privacidad";
 import { PeriodoNav } from "@/components/periodo-nav";
 import { PageHeader } from "@/components/page-header";
 import { TabsVista } from "@/components/tabs-vista";
-import { ShoppingCart, TrendingUp, Receipt, CalendarDays } from "lucide-react";
+import { ShoppingCart } from "lucide-react";
 import type { Movimiento } from "@/db/schema";
 
 function labelDia(fecha: string): string {
@@ -24,23 +29,31 @@ export default async function GastosPage({
 }) {
   const params = await searchParams;
   const periodo = params.periodo ?? periodoActual();
-  const esMesActual = periodo === periodoActual();
 
-  const [movimientos, categorias] = await Promise.all([
+  const [movimientos, categorias, ingresosParaPresupuesto, gastosFijos] = await Promise.all([
     getMovimientos(periodo),
     getCategorias(),
+    getIngresosParaPresupuesto(periodo),
+    getGastosFijosPeriodo(periodo),
   ]);
 
   const gastos = movimientos.filter((m) => m.tipo === "gasto");
-  const ingresos = movimientos.filter((m) => m.tipo === "ingreso");
   const totalGastos = gastos.reduce((s, m) => s + m.monto, 0);
-  const totalIngresos = ingresos.reduce((s, m) => s + m.monto, 0);
+  const gastosFijosPendientes = gastosFijos.filter(({ pago }) => pago.estado === "pendiente");
+  const totalFijosPendientes = gastosFijosPendientes.reduce((suma, { regla }) => suma + regla.monto, 0);
+  const totalSalidas = totalGastos + totalFijosPendientes;
+  const totalIngresos = ingresosParaPresupuesto;
 
   const catMap = Object.fromEntries(categorias.map((c) => [c.id, c]));
 
   // Rollup de gastos por categoría raíz (subcategorías suman al padre)
   const porCategoria = new Map<string, DonutSlice>();
   for (const g of gastos) {
+    if (g.esAhorro) {
+      const previo = porCategoria.get("Ahorro / inversión");
+      porCategoria.set("Ahorro / inversión", { name: "Ahorro / inversión", value: (previo?.value ?? 0) + g.monto, color: "#0ea5e9", textured: true });
+      continue;
+    }
     const cat = g.categoriaId ? catMap[g.categoriaId] : undefined;
     const raiz = cat?.padreId ? catMap[cat.padreId] : cat;
     const nombre = raiz?.nombre ?? "Sin categoría";
@@ -48,15 +61,15 @@ export default async function GastosPage({
     const prev = porCategoria.get(nombre);
     porCategoria.set(nombre, { name: nombre, value: (prev?.value ?? 0) + g.monto, color });
   }
+  for (const { regla } of gastosFijosPendientes) {
+    const cat = regla.categoriaId ? catMap[regla.categoriaId] : undefined;
+    const raiz = cat?.padreId ? catMap[cat.padreId] : cat;
+    const nombre = raiz?.nombre ?? "Gastos fijos";
+    const color = raiz?.color ?? "#8b5cf6";
+    const previo = porCategoria.get(nombre);
+    porCategoria.set(nombre, { name: nombre, value: (previo?.value ?? 0) + regla.monto, color });
+  }
   const donutData = [...porCategoria.values()].sort((a, b) => b.value - a.value);
-
-  // Promedio diario de gasto
-  const [anio, mes] = periodo.split("-").map(Number);
-  const hoy = new Date();
-  const diasTranscurridos = esMesActual
-    ? hoy.getDate()
-    : new Date(anio, mes, 0).getDate();
-  const promedioDiario = diasTranscurridos > 0 ? Math.round(totalGastos / diasTranscurridos) : 0;
 
   // Agrupar movimientos por día
   const porDia = new Map<string, Movimiento[]>();
@@ -85,83 +98,39 @@ export default async function GastosPage({
         <PeriodoNav periodo={periodo} basePath="/gastos" />
       </PageHeader>
 
-      {/* Stats */}
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
-              <ShoppingCart size={14} /> Gastado
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-xl font-bold text-red-500">{formatCOP(totalGastos)}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
-              <TrendingUp size={14} /> Ingresos registrados
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-xl font-bold text-green-600">{formatCOP(totalIngresos)}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
-              <CalendarDays size={14} /> Promedio diario
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-xl font-bold">{formatCOP(promedioDiario)}</p>
-            <p className="text-xs text-[var(--muted-foreground)] mt-1">{diasTranscurridos} día{diasTranscurridos !== 1 ? "s" : ""}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
-              <Receipt size={14} /> Movimientos
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-xl font-bold">{movimientos.length}</p>
-          </CardContent>
-        </Card>
-      </div>
+      <GastosPrivacidadProvider>
+      <GastosSummaryCards totalSalidas={totalSalidas} totalFijosPendientes={totalFijosPendientes} totalIngresos={totalIngresos} movimientos={movimientos.length} periodo={periodoLabel(periodo)} />
 
       {/* Distribución + registro */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-        <Card>
-          <CardHeader>
-            <CardTitle>¿En qué se fue la plata?</CardTitle>
-            <CardDescription>Gasto por categoría en {periodoLabel(periodo)}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <DonutGastos data={donutData} total={totalGastos} />
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+        <GastosBreakdownCard
+          data={donutData}
+          total={totalSalidas}
+          disponible={totalIngresos - totalSalidas}
+          periodo={periodoLabel(periodo)}
+        />
 
-        <Card>
+        <Card className="h-full flex flex-col">
           <CardHeader>
             <CardTitle>Registro rápido</CardTitle>
-            <CardDescription>Agrega un gasto en segundos</CardDescription>
+            <CardDescription>Registra un gasto puntual o un ingreso recibido</CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="flex flex-1 flex-col">
             <MovimientoForm categorias={categorias} />
           </CardContent>
         </Card>
       </div>
 
-      {/* Lista agrupada por día */}
-      <Card>
+      {/* Movimientos y gastos fijos */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch">
+      <Card className="h-full flex flex-col">
         <CardHeader>
           <CardTitle>Movimientos</CardTitle>
           <CardDescription>
-            {movimientos.length} movimiento{movimientos.length !== 1 ? "s" : ""} en {periodoLabel(periodo)}
+            <MovimientosDescripcion cantidad={movimientos.length} periodo={periodoLabel(periodo)} />
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex-1">
           {movimientos.length === 0 ? (
             <p className="text-sm text-[var(--muted-foreground)] text-center py-6">
               No hay movimientos este mes. Registra tu primer gasto arriba.
@@ -180,9 +149,7 @@ export default async function GastosPage({
                       <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
                         {labelDia(fecha)}
                       </p>
-                      <p className={`text-xs font-medium tabular-nums ${totalDia < 0 ? "text-red-500" : "text-green-600"}`}>
-                        {totalDia < 0 ? "-" : "+"}{formatCOP(Math.abs(totalDia))}
-                      </p>
+                      <TotalDiaProtegido total={totalDia} />
                     </div>
                     <div className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] px-3">
                       {delDia.map((m) => (
@@ -201,6 +168,12 @@ export default async function GastosPage({
           )}
         </CardContent>
       </Card>
+      <Card className="h-full flex flex-col">
+        <CardHeader><CardTitle>Gastos fijos</CardTitle><CardDescription>Compromisos recurrentes del mes. Se descuentan desde ahora y se convierten en movimiento al confirmarlos.</CardDescription></CardHeader>
+        <CardContent className="flex-1 min-h-0"><GastosFijosCard categorias={categorias} gastos={gastosFijos.map(({ regla, pago }) => { const categoria = regla.categoriaId ? catMap[regla.categoriaId] : undefined; return { id: regla.id, pagoId: pago.id, titulo: regla.titulo, monto: regla.monto, categoriaId: regla.categoriaId, diaCobro: regla.diaCobro, frecuenciaMeses: regla.frecuenciaMeses, fechaInicio: regla.fechaInicio, nota: regla.nota, categoria: categoria?.nombre ?? "Sin categoría", color: categoria?.color ?? "#8b5cf6", estado: pago.estado }; })} /></CardContent>
+      </Card>
+      </div>
+      </GastosPrivacidadProvider>
     </div>
   );
 }

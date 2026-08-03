@@ -9,6 +9,8 @@ import { eliminarMovimiento, actualizarMovimiento } from "@/server/gastos";
 import { actualizarPagoNomina } from "@/server/ingresos";
 import { Trash2, Pencil, TrendingUp, TrendingDown, Check, X } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useGastosPrivacidad } from "./gastos-privacidad";
+import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 
 export function MovimientoRow({
   movimiento,
@@ -26,10 +28,13 @@ export function MovimientoRow({
   const router = useRouter();
   const [editando, setEditando] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [eliminando, setEliminando] = useState(false);
+  const [confirmarEliminar, setConfirmarEliminar] = useState(false);
   const [fecha, setFecha] = useState(movimiento.fecha);
   const [tipo, setTipo] = useState(movimiento.tipo);
   const [montoRaw, setMontoRaw] = useState(formatCOP(movimiento.monto));
   const [categoriaId, setCategoriaId] = useState(movimiento.categoriaId ? String(movimiento.categoriaId) : "");
+  const [titulo, setTitulo] = useState(movimiento.titulo ?? "");
   const [nota, setNota] = useState(movimiento.nota ?? "");
   const [periodoIngreso, setPeriodoIngreso] = useState(movimiento.periodoIngreso ?? movimiento.fecha.slice(0, 7));
   const [periodoPresupuesto, setPeriodoPresupuesto] = useState(movimiento.periodoPresupuesto ?? movimiento.fecha.slice(0, 7));
@@ -37,6 +42,7 @@ export function MovimientoRow({
     Object.fromEntries((componentesIngreso ?? []).map((item) => [item.id, formatCOP(item.monto)]))
   );
   const color = categoria?.color ?? "#64748b";
+  const { ocultarValores } = useGastosPrivacidad();
   const fechaLabel = new Date(`${movimiento.fecha}T00:00:00`).toLocaleDateString("es-CO", { day: "numeric", month: "short", year: "numeric" });
 
   const padres = (categorias ?? []).filter((c) => !c.padreId);
@@ -61,9 +67,10 @@ export function MovimientoRow({
       await actualizarMovimiento(movimiento.id, {
         fecha,
         tipo,
-        monto: parseCOP(montoRaw),
-        categoriaId: categoriaId ? parseInt(categoriaId) : null,
-        nota: nota || null,
+      monto: parseCOP(montoRaw),
+      categoriaId: categoriaId ? parseInt(categoriaId) : null,
+      titulo: titulo || null,
+      nota: nota || null,
       });
     }
     router.refresh();
@@ -76,6 +83,7 @@ export function MovimientoRow({
     setTipo(movimiento.tipo);
     setMontoRaw(formatCOP(movimiento.monto));
     setCategoriaId(movimiento.categoriaId ? String(movimiento.categoriaId) : "");
+    setTitulo(movimiento.titulo ?? "");
     setNota(movimiento.nota ?? "");
     setPeriodoIngreso(movimiento.periodoIngreso ?? movimiento.fecha.slice(0, 7));
     setPeriodoPresupuesto(movimiento.periodoPresupuesto ?? movimiento.fecha.slice(0, 7));
@@ -162,7 +170,13 @@ export function MovimientoRow({
           </Select>
           <Input
             className="h-9 text-sm flex-1 min-w-[160px]"
-            placeholder="Nota"
+            placeholder="Título"
+            value={titulo}
+            onChange={(e) => setTitulo(e.target.value)}
+          />
+          <Input
+            className="h-9 text-sm flex-1 min-w-[160px]"
+            placeholder="Nota opcional"
             value={nota}
             onChange={(e) => setNota(e.target.value)}
           />
@@ -192,12 +206,13 @@ export function MovimientoRow({
         </div>
         <div className="min-w-0">
           <p className="text-sm font-medium truncate">
-            {movimiento.nota || categoria?.nombre || "Sin categoría"}
+            {movimiento.titulo || movimiento.nota || categoria?.nombre || "Sin categoría"}
           </p>
+          {movimiento.titulo && movimiento.nota && <p className="text-[11px] text-[var(--muted-foreground)] mt-0.5 truncate">{movimiento.nota}</p>}
           {fuenteIngreso ? (
             <div className="text-[11px] text-[var(--muted-foreground)] mt-0.5">
               <p>{fechaLabel} · {fuenteIngreso.nombre}{movimiento.periodoPresupuesto ? ` · presupuesto ${movimiento.periodoPresupuesto}` : ""}</p>
-              {!!componentesIngreso?.length && <p className="mt-0.5">{componentesIngreso.map((item) => `${item.nombre}: ${formatCOP(item.monto)}`).join(" · ")}</p>}
+              {!!componentesIngreso?.length && <p className="mt-0.5">{ocultarValores ? "Componentes: ••••••" : componentesIngreso.map((item) => `${item.nombre}: ${formatCOP(item.monto)}`).join(" · ")}</p>}
             </div>
           ) : categoria ? (
             <span
@@ -213,10 +228,10 @@ export function MovimientoRow({
       <div className="flex items-center gap-1 shrink-0">
         <span
           className={`font-semibold text-sm tabular-nums mr-1 ${
-            movimiento.tipo === "ingreso" ? "text-green-600" : "text-red-500"
+            movimiento.tipo === "ingreso" ? "text-green-600" : "text-[var(--foreground)]"
           }`}
         >
-          {movimiento.tipo === "ingreso" ? "+" : "-"}{formatCOP(movimiento.monto)}
+          {ocultarValores ? "••••••" : `${movimiento.tipo === "ingreso" ? "+" : "-"}${formatCOP(movimiento.monto)}`}
         </span>
         <Button
           variant="ghost"
@@ -230,15 +245,13 @@ export function MovimientoRow({
         <Button
           variant="ghost"
           size="icon"
-          onClick={async () => {
-            await eliminarMovimiento(movimiento.id);
-            router.refresh();
-          }}
+          onClick={() => setConfirmarEliminar(true)}
           className="h-7 w-7 text-[var(--muted-foreground)] opacity-0 group-hover:opacity-100 hover:text-red-500 transition-opacity"
           aria-label="Eliminar movimiento"
         >
           <Trash2 size={13} />
         </Button>
+      <ConfirmDeleteDialog open={confirmarEliminar} loading={eliminando} title="¿Eliminar este movimiento?" description="Se quitará de tus registros y de los totales del periodo." onClose={() => setConfirmarEliminar(false)} onConfirm={async () => { setEliminando(true); await eliminarMovimiento(movimiento.id); router.refresh(); setConfirmarEliminar(false); setEliminando(false); }} />
       </div>
     </div>
   );
