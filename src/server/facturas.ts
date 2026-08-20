@@ -7,10 +7,12 @@ import { revalidatePath } from "next/cache";
 import { hoyISO } from "@/lib/money";
 import { esMesDeFactura } from "@/lib/facturas";
 import type { Factura } from "@/db/schema";
+import { requireUserId } from "./user";
 
 export async function getFacturas() {
   await ensureDb();
-  return await db.select().from(facturas).where(eq(facturas.activa, true));
+  const userId = await requireUserId();
+  return await db.select().from(facturas).where(and(eq(facturas.userId, userId), eq(facturas.activa, true)));
 }
 
 export async function crearFactura(data: {
@@ -24,7 +26,8 @@ export async function crearFactura(data: {
   pctMiParte: number;
 }) {
   await ensureDb();
-  await db.insert(facturas).values({ ...data, activa: true });
+  const userId = await requireUserId();
+  await db.insert(facturas).values({ ...data, userId, activa: true });
   revalidatePath("/recibos");
   revalidatePath("/");
 }
@@ -43,14 +46,16 @@ export async function actualizarFactura(
   }
 ) {
   await ensureDb();
-  await db.update(facturas).set(data).where(eq(facturas.id, id));
+  const userId = await requireUserId();
+  await db.update(facturas).set(data).where(and(eq(facturas.userId, userId), eq(facturas.id, id)));
   revalidatePath("/recibos");
   revalidatePath("/");
 }
 
 export async function archivarFactura(id: number) {
   await ensureDb();
-  await db.update(facturas).set({ activa: false }).where(eq(facturas.id, id));
+  const userId = await requireUserId();
+  await db.update(facturas).set({ activa: false }).where(and(eq(facturas.userId, userId), eq(facturas.id, id)));
   revalidatePath("/recibos");
   revalidatePath("/");
 }
@@ -58,7 +63,8 @@ export async function archivarFactura(id: number) {
 /** Genera (si hace falta) y devuelve los pagos de facturas que aplican a este periodo */
 export async function getFacturaPagosPeriodo(periodo: string) {
   await ensureDb();
-  const activas = await db.select().from(facturas).where(eq(facturas.activa, true));
+  const userId = await requireUserId();
+  const activas = await db.select().from(facturas).where(and(eq(facturas.userId, userId), eq(facturas.activa, true)));
   const resultado: { factura: Factura; pago: typeof facturaPagos.$inferSelect }[] = [];
 
   for (const factura of activas) {
@@ -67,7 +73,7 @@ export async function getFacturaPagosPeriodo(periodo: string) {
     let pago = await db
       .select()
       .from(facturaPagos)
-      .where(and(eq(facturaPagos.facturaId, factura.id), eq(facturaPagos.periodo, periodo)))
+      .where(and(eq(facturaPagos.userId, userId), eq(facturaPagos.facturaId, factura.id), eq(facturaPagos.periodo, periodo)))
       .limit(1).then((rows) => rows[0]);
 
     if (!pago) {
@@ -76,7 +82,7 @@ export async function getFacturaPagosPeriodo(periodo: string) {
       const montoMiParte = Math.round(factura.montoEstimado * (factura.pctMiParte / 100));
 
       await db.insert(facturaPagos).values({
-        facturaId: factura.id,
+        userId, facturaId: factura.id,
         periodo,
         montoTotal: factura.montoEstimado,
         montoMiParte,
@@ -87,7 +93,7 @@ export async function getFacturaPagosPeriodo(periodo: string) {
       pago = await db
         .select()
         .from(facturaPagos)
-        .where(and(eq(facturaPagos.facturaId, factura.id), eq(facturaPagos.periodo, periodo)))
+        .where(and(eq(facturaPagos.userId, userId), eq(facturaPagos.facturaId, factura.id), eq(facturaPagos.periodo, periodo)))
         .limit(1).then((rows) => rows[0])!;
     }
 
@@ -104,14 +110,15 @@ export async function marcarFacturaPagada(data: {
   categoriaId: number | null;
 }) {
   await ensureDb();
-  const pago = await db.select().from(facturaPagos).where(eq(facturaPagos.id, data.pagoId)).limit(1).then((rows) => rows[0]);
+  const userId = await requireUserId();
+  const pago = await db.select().from(facturaPagos).where(and(eq(facturaPagos.userId, userId), eq(facturaPagos.id, data.pagoId))).limit(1).then((rows) => rows[0]);
   if (!pago) return;
 
-  const factura = await db.select().from(facturas).where(eq(facturas.id, pago.facturaId)).limit(1).then((rows) => rows[0]);
+  const factura = await db.select().from(facturas).where(and(eq(facturas.userId, userId), eq(facturas.id, pago.facturaId))).limit(1).then((rows) => rows[0]);
   const fecha = hoyISO();
 
   const [mov] = await db.insert(movimientos).values({
-    fecha,
+    userId, fecha,
     tipo: "gasto",
     monto: data.montoMiParte,
     categoriaId: data.categoriaId,
@@ -126,7 +133,7 @@ export async function marcarFacturaPagada(data: {
       fechaPago: fecha,
       movimientoId: mov.id,
     })
-    .where(eq(facturaPagos.id, data.pagoId))
+    .where(and(eq(facturaPagos.userId, userId), eq(facturaPagos.id, data.pagoId)))
     ;
 
   revalidatePath("/recibos");
@@ -138,7 +145,8 @@ export async function marcarFacturaPagada(data: {
 /** Próximos vencimientos (incluye periodos futuros que sí facturan, aunque no tengan fila aún) */
 export async function getProximosVencimientos(mesesAdelante = 6) {
   await ensureDb();
-  const activas = await db.select().from(facturas).where(eq(facturas.activa, true));
+  const userId = await requireUserId();
+  const activas = await db.select().from(facturas).where(and(eq(facturas.userId, userId), eq(facturas.activa, true)));
   const hoy = new Date();
   const proximos: { factura: Factura; periodo: string; fechaVencimiento: string }[] = [];
 
@@ -157,5 +165,6 @@ export async function getProximosVencimientos(mesesAdelante = 6) {
 
 export async function getHistorialFacturas() {
   await ensureDb();
-  return await db.select().from(facturaPagos).orderBy(desc(facturaPagos.periodo));
+  const userId = await requireUserId();
+  return await db.select().from(facturaPagos).where(eq(facturaPagos.userId, userId)).orderBy(desc(facturaPagos.periodo));
 }

@@ -9,7 +9,7 @@ export default function LoginPage() {
         <CardHeader>
           <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--primary)] font-bold text-[var(--primary-foreground)]">L</div>
           <CardTitle>Bienvenido a Luka</CardTitle>
-          <CardDescription>Ingresa con el usuario creado en Supabase Auth.</CardDescription>
+          <CardDescription>Ingresa o crea tu cuenta. Tus datos permanecerán separados de los demás usuarios.</CardDescription>
         </CardHeader>
         <CardContent>
           <Suspense fallback={<p className="text-sm text-[var(--muted-foreground)]">Cargando…</p>}>

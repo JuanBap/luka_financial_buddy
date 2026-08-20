@@ -4,12 +4,14 @@ import { comprasUsd, acciones, comprasAccion, movimientos, categorias } from "@/
 import { and, eq, desc } from "drizzle-orm";
 import { ensureDb } from "@/db/migrate";
 import { revalidatePath } from "next/cache";
+import { requireUserId } from "./user";
 
 // ---- Dólares ----
 
 export async function getComprasUsd() {
   await ensureDb();
-  return await db.select().from(comprasUsd).orderBy(desc(comprasUsd.fecha));
+  const userId = await requireUserId();
+  return await db.select().from(comprasUsd).where(eq(comprasUsd.userId, userId)).orderBy(desc(comprasUsd.fecha));
 }
 
 export async function crearCompraUsd(data: {
@@ -22,15 +24,16 @@ export async function crearCompraUsd(data: {
   periodoPresupuesto?: string | null;
 }) {
   await ensureDb();
+  const userId = await requireUserId();
   const montoCop = Math.round(data.cantidadUsd * data.trmCompra);
   if (data.usarPresupuesto && (!data.categoriaId || !data.periodoPresupuesto)) throw new Error("Selecciona el sobre y el mes que financiarán esta compra.");
   await db.transaction(async (tx) => {
     let movimientoId: number | null = null;
     if (data.usarPresupuesto) {
-      const [movimiento] = await tx.insert(movimientos).values({ fecha: data.fecha, tipo: "gasto", monto: montoCop, categoriaId: data.categoriaId, periodoPresupuesto: data.periodoPresupuesto, titulo: "Compra de dólares", esAhorro: true, nota: data.nota ?? null }).returning({ id: movimientos.id });
+      const [movimiento] = await tx.insert(movimientos).values({ userId, fecha: data.fecha, tipo: "gasto", monto: montoCop, categoriaId: data.categoriaId, periodoPresupuesto: data.periodoPresupuesto, titulo: "Compra de dólares", esAhorro: true, nota: data.nota ?? null }).returning({ id: movimientos.id });
       movimientoId = movimiento.id;
     }
-    await tx.insert(comprasUsd).values({ fecha: data.fecha, cantidadUsd: data.cantidadUsd, trmCompra: data.trmCompra, nota: data.nota, movimientoId });
+    await tx.insert(comprasUsd).values({ userId, fecha: data.fecha, cantidadUsd: data.cantidadUsd, trmCompra: data.trmCompra, nota: data.nota, movimientoId });
   });
   revalidatePath("/ahorros/dolares");
   revalidatePath("/ahorros");
@@ -45,10 +48,11 @@ export async function clasificarAhorroPendienteEnDolares(data: {
   nota?: string | null;
 }) {
   await ensureDb();
+  const userId = await requireUserId();
   if (!Number.isFinite(data.cantidadUsd) || data.cantidadUsd <= 0) throw new Error("Ingresa cuántos dólares recibiste.");
-  const movimiento = await db.select().from(movimientos).where(eq(movimientos.id, data.movimientoId)).limit(1).then((rows) => rows[0]);
-  const compraExistente = await db.select().from(comprasUsd).where(eq(comprasUsd.movimientoId, data.movimientoId)).limit(1).then((rows) => rows[0]);
-  const inversion = await db.select().from(categorias).where(and(eq(categorias.nombre, "Inversión"), eq(categorias.grupoMacro, "ahorro"))).limit(1).then((rows) => rows[0]);
+  const movimiento = await db.select().from(movimientos).where(and(eq(movimientos.userId, userId), eq(movimientos.id, data.movimientoId))).limit(1).then((rows) => rows[0]);
+  const compraExistente = await db.select().from(comprasUsd).where(and(eq(comprasUsd.userId, userId), eq(comprasUsd.movimientoId, data.movimientoId))).limit(1).then((rows) => rows[0]);
+  const inversion = await db.select().from(categorias).where(and(eq(categorias.userId, userId), eq(categorias.nombre, "Inversión"), eq(categorias.grupoMacro, "ahorro"))).limit(1).then((rows) => rows[0]);
   if (!movimiento || movimiento.tipo !== "gasto" || !movimiento.esAhorro || movimiento.cuentaAhorroId || compraExistente) {
     throw new Error("Este ahorro ya no está disponible para clasificar.");
   }
@@ -61,9 +65,9 @@ export async function clasificarAhorroPendienteEnDolares(data: {
       periodoPresupuesto: data.periodoPresupuesto ?? movimiento.periodoPresupuesto ?? movimiento.fecha.slice(0, 7),
       titulo: movimiento.titulo || "Compra de dólares",
       nota: data.nota?.trim() || movimiento.nota,
-    }).where(eq(movimientos.id, movimiento.id));
+    }).where(and(eq(movimientos.userId, userId), eq(movimientos.id, movimiento.id)));
     await tx.insert(comprasUsd).values({
-      fecha: movimiento.fecha,
+      userId, fecha: movimiento.fecha,
       cantidadUsd: data.cantidadUsd,
       trmCompra: trmEfectiva,
       nota: data.nota?.trim() || movimiento.nota,
@@ -82,11 +86,12 @@ export async function actualizarCompraUsd(
   data: { fecha: string; cantidadUsd: number; trmCompra: number; nota?: string | null }
 ) {
   await ensureDb();
-  const compra = await db.select().from(comprasUsd).where(eq(comprasUsd.id, id)).limit(1).then((rows) => rows[0]);
+  const userId = await requireUserId();
+  const compra = await db.select().from(comprasUsd).where(and(eq(comprasUsd.userId, userId), eq(comprasUsd.id, id))).limit(1).then((rows) => rows[0]);
   if (!compra) return;
   await db.transaction(async (tx) => {
-    await tx.update(comprasUsd).set(data).where(eq(comprasUsd.id, id));
-    if (compra.movimientoId) await tx.update(movimientos).set({ fecha: data.fecha, monto: Math.round(data.cantidadUsd * data.trmCompra), nota: data.nota ?? null }).where(eq(movimientos.id, compra.movimientoId));
+    await tx.update(comprasUsd).set(data).where(and(eq(comprasUsd.userId, userId), eq(comprasUsd.id, id)));
+    if (compra.movimientoId) await tx.update(movimientos).set({ fecha: data.fecha, monto: Math.round(data.cantidadUsd * data.trmCompra), nota: data.nota ?? null }).where(and(eq(movimientos.userId, userId), eq(movimientos.id, compra.movimientoId)));
   });
   revalidatePath("/ahorros/dolares");
   revalidatePath("/ahorros");
@@ -96,10 +101,11 @@ export async function actualizarCompraUsd(
 
 export async function eliminarCompraUsd(id: number) {
   await ensureDb();
-  const compra = await db.select().from(comprasUsd).where(eq(comprasUsd.id, id)).limit(1).then((rows) => rows[0]);
+  const userId = await requireUserId();
+  const compra = await db.select().from(comprasUsd).where(and(eq(comprasUsd.userId, userId), eq(comprasUsd.id, id))).limit(1).then((rows) => rows[0]);
   await db.transaction(async (tx) => {
-    if (compra?.movimientoId) await tx.delete(movimientos).where(eq(movimientos.id, compra.movimientoId));
-    await tx.delete(comprasUsd).where(eq(comprasUsd.id, id));
+    if (compra?.movimientoId) await tx.delete(movimientos).where(and(eq(movimientos.userId, userId), eq(movimientos.id, compra.movimientoId)));
+    await tx.delete(comprasUsd).where(and(eq(comprasUsd.userId, userId), eq(comprasUsd.id, id)));
   });
   revalidatePath("/ahorros/dolares");
   revalidatePath("/ahorros");
@@ -111,22 +117,25 @@ export async function eliminarCompraUsd(id: number) {
 
 export async function getAcciones() {
   await ensureDb();
-  return await db.select().from(acciones).where(eq(acciones.activa, true));
+  const userId = await requireUserId();
+  return await db.select().from(acciones).where(and(eq(acciones.userId, userId), eq(acciones.activa, true)));
 }
 
 export async function getComprasAccion(accionId: number) {
   await ensureDb();
+  const userId = await requireUserId();
   return db
     .select()
     .from(comprasAccion)
-    .where(eq(comprasAccion.accionId, accionId))
+    .where(and(eq(comprasAccion.userId, userId), eq(comprasAccion.accionId, accionId)))
     .orderBy(desc(comprasAccion.fecha))
     ;
 }
 
 export async function getTodasComprasAccion() {
   await ensureDb();
-  return await db.select().from(comprasAccion);
+  const userId = await requireUserId();
+  return await db.select().from(comprasAccion).where(eq(comprasAccion.userId, userId));
 }
 
 export async function crearCompraAccion(data: {
@@ -138,18 +147,19 @@ export async function crearCompraAccion(data: {
   nota?: string | null;
 }) {
   await ensureDb();
+  const userId = await requireUserId();
   const ticker = data.ticker.trim().toUpperCase();
-  let accion = await db.select().from(acciones).where(eq(acciones.ticker, ticker)).limit(1).then((rows) => rows[0]);
+  let accion = await db.select().from(acciones).where(and(eq(acciones.userId, userId), eq(acciones.ticker, ticker))).limit(1).then((rows) => rows[0]);
 
   if (!accion) {
-    await db.insert(acciones).values({ ticker, nombre: data.nombre, activa: true });
-    accion = await db.select().from(acciones).where(eq(acciones.ticker, ticker)).limit(1).then((rows) => rows[0]);
+    await db.insert(acciones).values({ userId, ticker, nombre: data.nombre, activa: true });
+    accion = await db.select().from(acciones).where(and(eq(acciones.userId, userId), eq(acciones.ticker, ticker))).limit(1).then((rows) => rows[0]);
   } else if (!accion.activa) {
-    await db.update(acciones).set({ activa: true }).where(eq(acciones.id, accion.id));
+    await db.update(acciones).set({ activa: true }).where(and(eq(acciones.userId, userId), eq(acciones.id, accion.id)));
   }
 
   await db.insert(comprasAccion).values({
-    accionId: accion!.id,
+    userId, accionId: accion!.id,
     fecha: data.fecha,
     cantidad: data.cantidad,
     precioCompra: data.precioCompra,
@@ -165,21 +175,24 @@ export async function actualizarCompraAccion(
   data: { fecha: string; cantidad: number; precioCompra: number; nota?: string | null }
 ) {
   await ensureDb();
-  await db.update(comprasAccion).set(data).where(eq(comprasAccion.id, id));
+  const userId = await requireUserId();
+  await db.update(comprasAccion).set(data).where(and(eq(comprasAccion.userId, userId), eq(comprasAccion.id, id)));
   revalidatePath("/ahorros/acciones");
   revalidatePath("/ahorros");
 }
 
 export async function eliminarCompraAccion(id: number) {
   await ensureDb();
-  await db.delete(comprasAccion).where(eq(comprasAccion.id, id));
+  const userId = await requireUserId();
+  await db.delete(comprasAccion).where(and(eq(comprasAccion.userId, userId), eq(comprasAccion.id, id)));
   revalidatePath("/ahorros/acciones");
   revalidatePath("/ahorros");
 }
 
 export async function archivarAccion(id: number) {
   await ensureDb();
-  await db.update(acciones).set({ activa: false }).where(eq(acciones.id, id));
+  const userId = await requireUserId();
+  await db.update(acciones).set({ activa: false }).where(and(eq(acciones.userId, userId), eq(acciones.id, id)));
   revalidatePath("/ahorros/acciones");
   revalidatePath("/ahorros");
 }

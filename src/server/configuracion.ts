@@ -1,18 +1,21 @@
 "use server";
 import { db } from "@/db";
 import { configLegal, perfil } from "@/db/schema";
-import { eq, desc } from "drizzle-orm";
+import { and, eq, desc } from "drizzle-orm";
 import { ensureDb } from "@/db/migrate";
 import { revalidatePath } from "next/cache";
+import { requireUserId } from "./user";
 
 export async function getConfigLegal() {
   await ensureDb();
-  return await db.select().from(configLegal).orderBy(desc(configLegal.anio)).limit(1).then((rows) => rows[0]) ?? null;
+  const userId = await requireUserId();
+  return await db.select().from(configLegal).where(eq(configLegal.userId, userId)).orderBy(desc(configLegal.anio)).limit(1).then((rows) => rows[0]) ?? null;
 }
 
 export async function getPerfil() {
   await ensureDb();
-  return await db.select().from(perfil).limit(1).then((rows) => rows[0]) ?? null;
+  const userId = await requireUserId();
+  return await db.select().from(perfil).where(eq(perfil.userId, userId)).limit(1).then((rows) => rows[0]) ?? null;
 }
 
 export async function actualizarPerfil(data: {
@@ -23,12 +26,13 @@ export async function actualizarPerfil(data: {
   ingresoNetoManual?: number;
 }) {
   await ensureDb();
-  const p = await db.select().from(perfil).limit(1).then((rows) => rows[0]);
+  const userId = await requireUserId();
+  const p = await db.select().from(perfil).where(eq(perfil.userId, userId)).limit(1).then((rows) => rows[0]);
   if (p) {
-    await db.update(perfil).set(data).where(eq(perfil.id, p.id));
+    await db.update(perfil).set(data).where(and(eq(perfil.id, p.id), eq(perfil.userId, userId)));
   } else {
     await db.insert(perfil).values({
-      nombre: data.nombre ?? "Mi perfil",
+      userId, nombre: data.nombre ?? "Mi perfil",
       esquemaAportes: data.esquemaAportes ?? "independiente",
       diaLimitePlanilla: data.diaLimitePlanilla ?? 10,
       nivelRiesgoArl: data.nivelRiesgoArl ?? 1,
@@ -51,12 +55,13 @@ export async function actualizarConfigLegal(data: {
   pctArl: number;
 }) {
   await ensureDb();
-  const existing = await db.select().from(configLegal).where(eq(configLegal.anio, data.anio)).limit(1).then((rows) => rows[0]);
+  const userId = await requireUserId();
+  const existing = await db.select().from(configLegal).where(and(eq(configLegal.userId, userId), eq(configLegal.anio, data.anio))).limit(1).then((rows) => rows[0]);
   if (existing) {
-    await db.update(configLegal).set(data).where(eq(configLegal.id, existing.id));
+    await db.update(configLegal).set(data).where(and(eq(configLegal.id, existing.id), eq(configLegal.userId, userId)));
   } else {
     await db.insert(configLegal).values({
-      ...data,
+      ...data, userId,
       pctSaludEmp: 0.04,
       pctPensionEmp: 0.04,
     });

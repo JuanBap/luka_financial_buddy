@@ -2,10 +2,11 @@
 
 import { db } from "@/db";
 import { categorias, deudas, movimientos, pagosDeuda } from "@/db/schema";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { ensureDb } from "@/db/migrate";
 import { revalidatePath } from "next/cache";
 import { hoyISO } from "@/lib/money";
+import { requireUserId } from "./user";
 
 function revalidarDeudas() {
   revalidatePath("/deudas");
@@ -16,22 +17,26 @@ function revalidarDeudas() {
 
 export async function getDeudas() {
   await ensureDb();
-  return await db.select().from(deudas).where(eq(deudas.activa, true));
+  const userId = await requireUserId();
+  return await db.select().from(deudas).where(and(eq(deudas.userId, userId), eq(deudas.activa, true)));
 }
 
 export async function getTodasDeudas() {
   await ensureDb();
-  return await db.select().from(deudas);
+  const userId = await requireUserId();
+  return await db.select().from(deudas).where(eq(deudas.userId, userId));
 }
 
 export async function getPagosDeuda(deudaId: number) {
   await ensureDb();
-  return await db.select().from(pagosDeuda).where(eq(pagosDeuda.deudaId, deudaId)).orderBy(desc(pagosDeuda.fecha), desc(pagosDeuda.id));
+  const userId = await requireUserId();
+  return await db.select().from(pagosDeuda).where(and(eq(pagosDeuda.userId, userId), eq(pagosDeuda.deudaId, deudaId))).orderBy(desc(pagosDeuda.fecha), desc(pagosDeuda.id));
 }
 
 export async function getTodosPagosDeuda() {
   await ensureDb();
-  return await db.select().from(pagosDeuda).orderBy(desc(pagosDeuda.fecha), desc(pagosDeuda.id));
+  const userId = await requireUserId();
+  return await db.select().from(pagosDeuda).where(eq(pagosDeuda.userId, userId)).orderBy(desc(pagosDeuda.fecha), desc(pagosDeuda.id));
 }
 
 export async function crearDeuda(data: {
@@ -44,10 +49,11 @@ export async function crearDeuda(data: {
   diaPago: number;
 }) {
   await ensureDb();
+  const userId = await requireUserId();
   if (!data.nombre.trim()) throw new Error("La deuda necesita un nombre.");
   if (!Number.isFinite(data.saldoActual) || data.saldoActual <= 0) throw new Error("El saldo debe ser mayor que cero.");
   await db.insert(deudas).values({
-    ...data,
+    ...data, userId,
     nombre: data.nombre.trim(),
     montoOriginal: Math.max(data.saldoActual, Math.round(data.montoOriginal)),
     saldoActual: Math.round(data.saldoActual),
@@ -71,7 +77,8 @@ export async function actualizarDeuda(
   }
 ) {
   await ensureDb();
-  const deuda = await db.select().from(deudas).where(eq(deudas.id, id)).limit(1).then((rows) => rows[0]);
+  const userId = await requireUserId();
+  const deuda = await db.select().from(deudas).where(and(eq(deudas.userId, userId), eq(deudas.id, id))).limit(1).then((rows) => rows[0]);
   if (!deuda) throw new Error("No encontramos la deuda.");
   await db.update(deudas).set({
     nombre: data.nombre.trim(),
@@ -80,7 +87,7 @@ export async function actualizarDeuda(
     tasaTipo: data.tasaTipo,
     cuotaMinima: Math.max(0, Math.round(data.cuotaMinima)),
     diaPago: Math.min(31, Math.max(1, Math.round(data.diaPago))),
-  }).where(eq(deudas.id, id));
+  }).where(and(eq(deudas.userId, userId), eq(deudas.id, id)));
   revalidarDeudas();
 }
 
@@ -95,7 +102,8 @@ export async function registrarPago(data: {
   nota?: string | null;
 }) {
   await ensureDb();
-  const deuda = await db.select().from(deudas).where(eq(deudas.id, data.deudaId)).limit(1).then((rows) => rows[0]);
+  const userId = await requireUserId();
+  const deuda = await db.select().from(deudas).where(and(eq(deudas.userId, userId), eq(deudas.id, data.deudaId))).limit(1).then((rows) => rows[0]);
   if (!deuda || !deuda.activa) throw new Error("No encontramos la deuda seleccionada.");
   const monto = Math.round(data.monto);
   if (!Number.isFinite(monto) || monto <= 0) throw new Error("El monto del pago debe ser mayor que cero.");
@@ -107,13 +115,13 @@ export async function registrarPago(data: {
   const registrarGasto = data.registrarGasto !== false;
   const categoriaDeudas = data.categoriaId
     ? null
-    : await db.select().from(categorias).where(sql`${categorias.nombre} = 'Deudas' AND ${categorias.padreId} IS NULL`).limit(1).then((rows) => rows[0]);
+    : await db.select().from(categorias).where(and(eq(categorias.userId, userId), sql`${categorias.nombre} = 'Deudas' AND ${categorias.padreId} IS NULL`)).limit(1).then((rows) => rows[0]);
 
   await db.transaction(async (tx) => {
     let movimientoId: number | null = null;
     if (registrarGasto) {
       const [movimiento] = await tx.insert(movimientos).values({
-        fecha,
+        userId, fecha,
         tipo: "gasto",
         monto,
         categoriaId: data.categoriaId ?? categoriaDeudas?.id ?? null,
@@ -124,7 +132,7 @@ export async function registrarPago(data: {
       movimientoId = movimiento.id;
     }
     await tx.insert(pagosDeuda).values({
-      deudaId: data.deudaId,
+      userId, deudaId: data.deudaId,
       fecha,
       tipo: "pago",
       monto,
@@ -133,7 +141,7 @@ export async function registrarPago(data: {
       movimientoId,
     });
     const nuevoSaldo = deuda.saldoActual - monto;
-    await tx.update(deudas).set({ saldoActual: nuevoSaldo, activa: nuevoSaldo > 0 }).where(eq(deudas.id, data.deudaId));
+    await tx.update(deudas).set({ saldoActual: nuevoSaldo, activa: nuevoSaldo > 0 }).where(and(eq(deudas.userId, userId), eq(deudas.id, data.deudaId)));
   });
   revalidarDeudas();
 }
@@ -145,27 +153,29 @@ export async function conciliarSaldoDeuda(data: {
   nota?: string | null;
 }) {
   await ensureDb();
-  const deuda = await db.select().from(deudas).where(eq(deudas.id, data.deudaId)).limit(1).then((rows) => rows[0]);
+  const userId = await requireUserId();
+  const deuda = await db.select().from(deudas).where(and(eq(deudas.userId, userId), eq(deudas.id, data.deudaId))).limit(1).then((rows) => rows[0]);
   if (!deuda) throw new Error("No encontramos la deuda.");
   const saldoReal = Math.max(0, Math.round(data.saldoReal));
   const diferencia = saldoReal - deuda.saldoActual;
   if (diferencia === 0) return;
   await db.transaction(async (tx) => {
     await tx.insert(pagosDeuda).values({
-      deudaId: deuda.id,
+      userId, deudaId: deuda.id,
       fecha: data.fecha || hoyISO(),
       tipo: diferencia > 0 ? "ajuste_aumento" : "ajuste_disminucion",
       monto: Math.abs(diferencia),
       esAbonoExtra: false,
       nota: data.nota?.trim() || "Ajuste para conciliar con el saldo real",
     });
-    await tx.update(deudas).set({ saldoActual: saldoReal, activa: saldoReal > 0 }).where(eq(deudas.id, deuda.id));
+    await tx.update(deudas).set({ saldoActual: saldoReal, activa: saldoReal > 0 }).where(and(eq(deudas.userId, userId), eq(deudas.id, deuda.id)));
   });
   revalidarDeudas();
 }
 
 export async function eliminarDeuda(id: number) {
   await ensureDb();
-  await db.update(deudas).set({ activa: false }).where(eq(deudas.id, id));
+  const userId = await requireUserId();
+  await db.update(deudas).set({ activa: false }).where(and(eq(deudas.userId, userId), eq(deudas.id, id)));
   revalidarDeudas();
 }

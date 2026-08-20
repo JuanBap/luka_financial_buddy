@@ -1,9 +1,10 @@
-import { pgTable, text, integer, serial, doublePrecision, boolean, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, serial, doublePrecision, boolean, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { isNotNull } from "drizzle-orm";
 
 export const configLegal = pgTable("config_legal", {
   id: serial("id").primaryKey(),
-  anio: integer("anio").notNull().unique(),
+  userId: uuid("user_id"),
+  anio: integer("anio").notNull(),
   smmlv: integer("smmlv").notNull(),
   auxTransporte: integer("aux_transporte").notNull(),
   pctSaludEmp: doublePrecision("pct_salud_emp").notNull(),
@@ -12,10 +13,17 @@ export const configLegal = pgTable("config_legal", {
   pctPensionInd: doublePrecision("pct_pension_ind").notNull(),
   pctIbc: doublePrecision("pct_ibc").notNull(),
   pctArl: doublePrecision("pct_arl").notNull(),
+}, (table) => [uniqueIndex("idx_config_legal_usuario_anio").on(table.userId, table.anio)]);
+
+export const userWorkspaces = pgTable("user_workspaces", {
+  userId: uuid("user_id").primaryKey(),
+  email: text("email").notNull(),
+  createdAt: text("created_at").notNull(),
 });
 
 export const perfil = pgTable("perfil", {
   id: serial("id").primaryKey(),
+  userId: uuid("user_id"),
   nombre: text("nombre").notNull(),
   esquemaAportes: text("esquema_aportes", {
     enum: ["empleado", "independiente"],
@@ -32,6 +40,7 @@ export const perfil = pgTable("perfil", {
 
 export const fuentesIngreso = pgTable("fuentes_ingreso", {
   id: serial("id").primaryKey(),
+  userId: uuid("user_id"),
   nombre: text("nombre").notNull(),
   tipo: text("tipo", { enum: ["salarial", "bono", "otro"] }).notNull(),
   contratoTipo: text("contrato_tipo", {
@@ -65,6 +74,7 @@ export const fuentesIngreso = pgTable("fuentes_ingreso", {
 
 export const categorias = pgTable("categorias", {
   id: serial("id").primaryKey(),
+  userId: uuid("user_id"),
   nombre: text("nombre").notNull(),
   padreId: integer("padre_id"),
   color: text("color").notNull().default("#64748b"),
@@ -74,14 +84,16 @@ export const categorias = pgTable("categorias", {
 
 export const gruposPresupuesto = pgTable("grupos_presupuesto", {
   id: serial("id").primaryKey(),
-  clave: text("clave").notNull().unique(),
+  userId: uuid("user_id"),
+  clave: text("clave").notNull(),
   nombre: text("nombre").notNull(),
   color: text("color").notNull(),
   orden: integer("orden").notNull().default(0),
-});
+}, (table) => [uniqueIndex("idx_grupo_usuario_clave").on(table.userId, table.clave)]);
 
 export const movimientos = pgTable("movimientos", {
   id: serial("id").primaryKey(),
+  userId: uuid("user_id"),
   fecha: text("fecha").notNull(),
   tipo: text("tipo", { enum: ["ingreso", "gasto"] }).notNull(),
   monto: integer("monto").notNull(),
@@ -100,6 +112,7 @@ export const movimientos = pgTable("movimientos", {
 
 export const componentesIngreso = pgTable("componentes_ingreso", {
   id: serial("id").primaryKey(),
+  userId: uuid("user_id"),
   movimientoId: integer("movimiento_id").notNull(),
   tipo: text("tipo", { enum: ["salario", "bono", "prima", "otro"] }).notNull(),
   nombre: text("nombre").notNull(),
@@ -111,6 +124,7 @@ export const componentesIngreso = pgTable("componentes_ingreso", {
 
 export const gastosRecurrentes = pgTable("gastos_recurrentes", {
   id: serial("id").primaryKey(),
+  userId: uuid("user_id"),
   titulo: text("titulo").notNull(),
   monto: integer("monto").notNull(),
   categoriaId: integer("categoria_id"),
@@ -123,26 +137,29 @@ export const gastosRecurrentes = pgTable("gastos_recurrentes", {
 
 export const pagosGastoRecurrente = pgTable("pagos_gasto_recurrente", {
   id: serial("id").primaryKey(),
+  userId: uuid("user_id"),
   gastoRecurrenteId: integer("gasto_recurrente_id").notNull(),
   periodo: text("periodo").notNull(),
   estado: text("estado", { enum: ["pendiente", "pagado"] }).notNull().default("pendiente"),
   fechaPago: text("fecha_pago"),
   movimientoId: integer("movimiento_id"),
 }, (table) => [
-  uniqueIndex("idx_pago_gasto_recurrente_periodo").on(table.gastoRecurrenteId, table.periodo),
+  uniqueIndex("idx_pago_gasto_recurrente_periodo").on(table.userId, table.gastoRecurrenteId, table.periodo),
 ]);
 
 export const presupuestos = pgTable("presupuestos", {
   id: serial("id").primaryKey(),
+  userId: uuid("user_id"),
   categoriaId: integer("categoria_id").notNull(),
   periodo: text("periodo").notNull(),
   monto: integer("monto").notNull(),
 }, (table) => [
-  uniqueIndex("idx_presupuesto_categoria_periodo").on(table.categoriaId, table.periodo),
+  uniqueIndex("idx_presupuesto_categoria_periodo").on(table.userId, table.categoriaId, table.periodo),
 ]);
 
 export const deudas = pgTable("deudas", {
   id: serial("id").primaryKey(),
+  userId: uuid("user_id"),
   nombre: text("nombre").notNull(),
   montoOriginal: integer("monto_original").notNull(),
   saldoActual: integer("saldo_actual").notNull(),
@@ -157,6 +174,7 @@ export const deudas = pgTable("deudas", {
 
 export const pagosDeuda = pgTable("pagos_deuda", {
   id: serial("id").primaryKey(),
+  userId: uuid("user_id"),
   deudaId: integer("deuda_id").notNull(),
   fecha: text("fecha").notNull(),
   tipo: text("tipo", { enum: ["pago", "ajuste_aumento", "ajuste_disminucion"] }).notNull().default("pago"),
@@ -167,12 +185,13 @@ export const pagosDeuda = pgTable("pagos_deuda", {
   nota: text("nota"),
   movimientoId: integer("movimiento_id"),
 }, (table) => [
-  uniqueIndex("idx_pagos_deuda_movimiento").on(table.movimientoId).where(isNotNull(table.movimientoId)),
+  uniqueIndex("idx_pagos_deuda_movimiento").on(table.userId, table.movimientoId).where(isNotNull(table.movimientoId)),
 ]);
 
 export const aportes = pgTable("aportes", {
   id: serial("id").primaryKey(),
-  periodo: text("periodo").notNull().unique(),
+  userId: uuid("user_id"),
+  periodo: text("periodo").notNull(),
   ibc: integer("ibc").notNull(),
   valorSalud: integer("valor_salud").notNull(),
   valorPension: integer("valor_pension").notNull(),
@@ -184,10 +203,11 @@ export const aportes = pgTable("aportes", {
   fechaLimite: text("fecha_limite").notNull(),
   fechaPago: text("fecha_pago"),
   movimientoId: integer("movimiento_id"),
-});
+}, (table) => [uniqueIndex("idx_aporte_usuario_periodo").on(table.userId, table.periodo)]);
 
 export const cuentasAhorro = pgTable("cuentas_ahorro", {
   id: serial("id").primaryKey(),
+  userId: uuid("user_id"),
   nombre: text("nombre").notNull(),
   entidad: text("entidad").notNull().default(""),
   tasaEa: doublePrecision("tasa_ea").notNull().default(0),
@@ -202,6 +222,7 @@ export const cuentasAhorro = pgTable("cuentas_ahorro", {
 
 export const movimientosAhorro = pgTable("movimientos_ahorro", {
   id: serial("id").primaryKey(),
+  userId: uuid("user_id"),
   cuentaId: integer("cuenta_id").notNull(),
   fecha: text("fecha").notNull(),
   tipo: text("tipo", { enum: ["deposito", "retiro", "rendimiento", "transferencia_entrada", "transferencia_salida", "ajuste_entrada", "ajuste_salida"] }).notNull(),
@@ -209,11 +230,12 @@ export const movimientosAhorro = pgTable("movimientos_ahorro", {
   nota: text("nota"),
   movimientoId: integer("movimiento_id"),
 }, (table) => [
-  uniqueIndex("idx_movimientos_ahorro_movimiento").on(table.movimientoId).where(isNotNull(table.movimientoId)),
+  uniqueIndex("idx_movimientos_ahorro_movimiento").on(table.userId, table.movimientoId).where(isNotNull(table.movimientoId)),
 ]);
 
 export const facturas = pgTable("facturas", {
   id: serial("id").primaryKey(),
+  userId: uuid("user_id"),
   nombre: text("nombre").notNull(),
   categoriaId: integer("categoria_id"),
   // 1 = mensual, 2 = bimestral, 3 = trimestral, etc.
@@ -230,6 +252,7 @@ export const facturas = pgTable("facturas", {
 
 export const facturaPagos = pgTable("factura_pagos", {
   id: serial("id").primaryKey(),
+  userId: uuid("user_id"),
   facturaId: integer("factura_id").notNull(),
   periodo: text("periodo").notNull(),
   montoTotal: integer("monto_total").notNull(),
@@ -241,11 +264,12 @@ export const facturaPagos = pgTable("factura_pagos", {
   fechaPago: text("fecha_pago"),
   movimientoId: integer("movimiento_id"),
 }, (table) => [
-  uniqueIndex("idx_factura_pago_periodo").on(table.facturaId, table.periodo),
+  uniqueIndex("idx_factura_pago_periodo").on(table.userId, table.facturaId, table.periodo),
 ]);
 
 export const comprasUsd = pgTable("compras_usd", {
   id: serial("id").primaryKey(),
+  userId: uuid("user_id"),
   fecha: text("fecha").notNull(),
   cantidadUsd: doublePrecision("cantidad_usd").notNull(),
   // TRM (COP por USD) vigente el día de la compra
@@ -253,18 +277,20 @@ export const comprasUsd = pgTable("compras_usd", {
   nota: text("nota"),
   movimientoId: integer("movimiento_id"),
 }, (table) => [
-  uniqueIndex("idx_compras_usd_movimiento").on(table.movimientoId).where(isNotNull(table.movimientoId)),
+  uniqueIndex("idx_compras_usd_movimiento").on(table.userId, table.movimientoId).where(isNotNull(table.movimientoId)),
 ]);
 
 export const acciones = pgTable("acciones", {
   id: serial("id").primaryKey(),
-  ticker: text("ticker").notNull().unique(),
+  userId: uuid("user_id"),
+  ticker: text("ticker").notNull(),
   nombre: text("nombre").notNull().default(""),
   activa: boolean("activa").notNull().default(true),
-});
+}, (table) => [uniqueIndex("idx_accion_usuario_ticker").on(table.userId, table.ticker)]);
 
 export const comprasAccion = pgTable("compras_accion", {
   id: serial("id").primaryKey(),
+  userId: uuid("user_id"),
   accionId: integer("accion_id").notNull(),
   fecha: text("fecha").notNull(),
   cantidad: doublePrecision("cantidad").notNull(),

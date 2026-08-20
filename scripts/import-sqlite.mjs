@@ -15,7 +15,7 @@ if (!replace) {
 }
 
 const tables = [
-  "config_legal", "perfil", "fuentes_ingreso", "categorias",
+  "user_workspaces", "config_legal", "perfil", "fuentes_ingreso", "categorias",
   "grupos_presupuesto", "movimientos", "componentes_ingreso",
   "gastos_recurrentes", "pagos_gasto_recurrente", "presupuestos",
   "deudas", "pagos_deuda", "aportes", "cuentas_ahorro",

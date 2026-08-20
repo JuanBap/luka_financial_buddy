@@ -15,6 +15,13 @@
       "when": 1787240730084,
       "tag": "0001_add_data_integrity_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1787241930653,
+      "tag": "0002_multi_user_isolation",
+      "breakpoints": true
     }
   ]
 }
