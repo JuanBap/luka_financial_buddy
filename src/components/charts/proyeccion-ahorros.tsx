@@ -11,6 +11,7 @@ import {
   Legend,
 } from "recharts";
 import { formatCOP } from "@/lib/money";
+import { DashboardValor, useDashboardPrivacidad } from "@/app/dashboard-privacidad";
 
 export interface CuentaProyeccion {
   nombre: string;
@@ -33,6 +34,7 @@ function tasaMensual(ea: number): number {
 
 export function ProyeccionAhorros({ cuentas }: { cuentas: CuentaProyeccion[] }) {
   const [aporteMensual, setAporteMensual] = useState(0);
+  const { ocultarValores } = useDashboardPrivacidad();
 
   // El aporte mensual va a la cuenta con mejor tasa
   const mejorIdx = useMemo(() => {
@@ -78,7 +80,7 @@ export function ProyeccionAhorros({ cuentas }: { cuentas: CuentaProyeccion[] }) 
             <label htmlFor="aporte" className="text-xs font-medium text-[var(--muted-foreground)]">
               ¿Y si ahorras cada mes?
             </label>
-            <span className="text-sm font-bold tabular-nums">{formatCOP(aporteMensual)}/mes</span>
+            <DashboardValor className="text-sm font-bold tabular-nums">{formatCOP(aporteMensual)}/mes</DashboardValor>
           </div>
           <input
             id="aporte"
@@ -94,11 +96,11 @@ export function ProyeccionAhorros({ cuentas }: { cuentas: CuentaProyeccion[] }) 
         <div className="flex gap-6">
           <div>
             <p className="text-xs text-[var(--muted-foreground)]">En 12 meses tendrías</p>
-            <p className="text-lg font-bold tabular-nums text-emerald-500">{formatCOP(totalFinal)}</p>
+            <p className="text-lg font-bold tabular-nums text-emerald-500"><DashboardValor>{formatCOP(totalFinal)}</DashboardValor></p>
           </div>
           <div>
             <p className="text-xs text-[var(--muted-foreground)]">Rendimientos ganados</p>
-            <p className="text-lg font-bold tabular-nums text-violet-400">+{formatCOP(Math.max(0, rendimientos))}</p>
+            <p className="text-lg font-bold tabular-nums text-violet-400"><DashboardValor>+{formatCOP(Math.max(0, rendimientos))}</DashboardValor></p>
           </div>
         </div>
       </div>
@@ -119,14 +121,14 @@ export function ProyeccionAhorros({ cuentas }: { cuentas: CuentaProyeccion[] }) 
               tickLine={false}
             />
             <YAxis
-              tickFormatter={abreviar}
+              tickFormatter={(valor) => ocultarValores ? "•••" : abreviar(valor)}
               tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
               axisLine={false}
               tickLine={false}
               width={52}
             />
             <Tooltip
-              formatter={(v, name) => [formatCOP(Number(v)), name as string]}
+              formatter={(v, name) => [ocultarValores ? "••••••" : formatCOP(Number(v)), name as string]}
               contentStyle={{
                 background: "var(--card)",
                 border: "1px solid var(--border)",

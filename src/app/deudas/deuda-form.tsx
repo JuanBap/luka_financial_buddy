@@ -14,25 +14,32 @@ export function DeudaForm() {
   const [saldoRaw, setSaldoRaw] = useState("");
   const [originalRaw, setOriginalRaw] = useState("");
   const [cuotaRaw, setCuotaRaw] = useState("");
+  const [error, setError] = useState("");
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
+    setError("");
     const fd = new FormData(e.currentTarget);
     const saldo = parseCOP(saldoRaw);
-    await crearDeuda({
-      nombre: fd.get("nombre") as string,
-      montoOriginal: parseCOP(originalRaw) || saldo,
-      saldoActual: saldo,
-      tasaValor: parseFloat(fd.get("tasaValor") as string),
-      tasaTipo: fd.get("tasaTipo") as "EA" | "MV" | "NAMV",
-      cuotaMinima: parseCOP(cuotaRaw),
-      diaPago: parseInt(fd.get("diaPago") as string) || 1,
-    });
-    setSaldoRaw(""); setOriginalRaw(""); setCuotaRaw("");
-    (e.target as HTMLFormElement).reset();
-    router.refresh();
-    setLoading(false);
+    try {
+      await crearDeuda({
+        nombre: fd.get("nombre") as string,
+        montoOriginal: parseCOP(originalRaw) || saldo,
+        saldoActual: saldo,
+        tasaValor: parseFloat(fd.get("tasaValor") as string) || 0,
+        tasaTipo: fd.get("tasaTipo") as "EA" | "MV" | "NAMV",
+        cuotaMinima: parseCOP(cuotaRaw),
+        diaPago: parseInt(fd.get("diaPago") as string) || 1,
+      });
+      setSaldoRaw(""); setOriginalRaw(""); setCuotaRaw("");
+      (e.target as HTMLFormElement).reset();
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No pudimos registrar la deuda.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -43,7 +50,7 @@ export function DeudaForm() {
       </div>
 
       <div className="space-y-1.5">
-        <Label>Saldo actual</Label>
+        <Label>Saldo pendiente hoy</Label>
         <Input
           placeholder="Ej: 5.000.000"
           value={saldoRaw}
@@ -69,7 +76,7 @@ export function DeudaForm() {
 
       <div className="space-y-1.5">
         <Label htmlFor="tasaValor">Tasa de interés (%)</Label>
-        <Input id="tasaValor" name="tasaValor" type="number" step="0.01" placeholder="Ej: 24 (si es 24% E.A.)" required />
+        <Input id="tasaValor" name="tasaValor" type="number" step="0.01" min="0" placeholder="0 si no genera intereses" />
       </div>
 
       <div className="space-y-1.5">
@@ -82,7 +89,7 @@ export function DeudaForm() {
       </div>
 
       <div className="space-y-1.5">
-        <Label>Cuota mínima mensual</Label>
+        <Label>Cuota mensual pactada</Label>
         <Input
           placeholder="Ej: 350.000"
           value={cuotaRaw}
@@ -90,14 +97,16 @@ export function DeudaForm() {
             const v = parseCOP(e.target.value);
             setCuotaRaw(v ? formatCOP(v) : e.target.value);
           }}
-          required
         />
+        <p className="text-xs text-[var(--muted-foreground)]">Si todavía no la conoces, podrás completarla después.</p>
       </div>
 
       <div className="space-y-1.5">
         <Label htmlFor="diaPago">Día de pago del mes</Label>
         <Input id="diaPago" name="diaPago" type="number" min={1} max={31} placeholder="Ej: 5" />
       </div>
+
+      {error && <p className="text-sm text-red-500 md:col-span-2">{error}</p>}
 
       <div className="md:col-span-2">
         <Button type="submit" disabled={loading}>

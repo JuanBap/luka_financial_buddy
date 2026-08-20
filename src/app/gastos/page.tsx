@@ -1,4 +1,5 @@
 import { getMovimientos, getCategorias, getGastosFijosPeriodo, getIngresosParaPresupuesto } from "@/server/gastos";
+import { getDeudas } from "@/server/deudas";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { periodoActual, periodoLabel } from "@/lib/money";
 import { MovimientoForm } from "./movimiento-form";
@@ -30,11 +31,12 @@ export default async function GastosPage({
   const params = await searchParams;
   const periodo = params.periodo ?? periodoActual();
 
-  const [movimientos, categorias, ingresosParaPresupuesto, gastosFijos] = await Promise.all([
+  const [movimientos, categorias, ingresosParaPresupuesto, gastosFijos, deudas] = await Promise.all([
     getMovimientos(periodo),
     getCategorias(),
     getIngresosParaPresupuesto(periodo),
     getGastosFijosPeriodo(periodo),
+    getDeudas(),
   ]);
 
   const gastos = movimientos.filter((m) => m.tipo === "gasto");
@@ -113,10 +115,10 @@ export default async function GastosPage({
         <Card className="h-full flex flex-col">
           <CardHeader>
             <CardTitle>Registro rápido</CardTitle>
-            <CardDescription>Registra un gasto puntual o un ingreso recibido</CardDescription>
+            <CardDescription>Registra un gasto, ingreso, ahorro o aporte a una deuda</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-1 flex-col">
-            <MovimientoForm categorias={categorias} />
+            <MovimientoForm categorias={categorias} deudas={deudas} periodo={periodo} />
           </CardContent>
         </Card>
       </div>

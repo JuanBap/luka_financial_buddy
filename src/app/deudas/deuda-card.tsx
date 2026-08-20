@@ -1,317 +1,203 @@
 "use client";
-import { useState } from "react";
-import { Deuda } from "@/db/schema";
+
+import { useEffect, useState } from "react";
+import type { Deuda, PagoDeuda } from "@/db/schema";
+import { AlertCircle, Calculator, Check, ChevronDown, ChevronUp, Pencil, ReceiptText, Scale, Trash2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { formatCOP, parseCOP, hoyISO } from "@/lib/money";
+import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
+import { DashboardValor } from "@/app/dashboard-privacidad";
+import { formatCOP, hoyISO, parseCOP, periodoActual } from "@/lib/money";
 import { simularAmortizacion } from "@/lib/engine/amortizacion";
-import { registrarPago, eliminarDeuda, actualizarDeuda } from "@/server/deudas";
-import { ChevronDown, ChevronUp, Trash2, Pencil, TrendingDown, Check, X } from "lucide-react";
+import { actualizarDeuda, conciliarSaldoDeuda, eliminarDeuda, registrarPago } from "@/server/deudas";
 import { useRouter } from "next/navigation";
 
-export function DeudaCard({ deuda }: { deuda: Deuda }) {
+type Panel = "pago" | "editar" | "conciliar" | null;
+
+function fechaLibreDeuda(meses: number) {
+  const fecha = new Date();
+  fecha.setMonth(fecha.getMonth() + meses);
+  return new Intl.DateTimeFormat("es-CO", { month: "short", year: "numeric" }).format(fecha).replace(".", "");
+}
+
+export function DeudaCard({ deuda, pagos }: { deuda: Deuda; pagos: PagoDeuda[] }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
-  const [editando, setEditando] = useState(false);
-  const [loadingEdit, setLoadingEdit] = useState(false);
+  const [panel, setPanel] = useState<Panel>(null);
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState("");
+  const [confirmarArchivo, setConfirmarArchivo] = useState(false);
+  const [simuladorAbierto, setSimuladorAbierto] = useState(false);
   const [abonoExtra, setAbonoExtra] = useState("");
-  const [pagoRaw, setPagoRaw] = useState("");
-  const [loadingPago, setLoadingPago] = useState(false);
 
   const [nombre, setNombre] = useState(deuda.nombre);
   const [montoOriginalRaw, setMontoOriginalRaw] = useState(formatCOP(deuda.montoOriginal));
-  const [saldoActualRaw, setSaldoActualRaw] = useState(formatCOP(deuda.saldoActual));
   const [tasaValor, setTasaValor] = useState(String(deuda.tasaValor));
   const [tasaTipo, setTasaTipo] = useState(deuda.tasaTipo);
-  const [cuotaMinimaRaw, setCuotaMinimaRaw] = useState(formatCOP(deuda.cuotaMinima));
+  const [cuotaMinimaRaw, setCuotaMinimaRaw] = useState(deuda.cuotaMinima ? formatCOP(deuda.cuotaMinima) : "");
   const [diaPago, setDiaPago] = useState(String(deuda.diaPago));
 
-  const pct = Math.round((1 - deuda.saldoActual / deuda.montoOriginal) * 100);
+  const [pagoRaw, setPagoRaw] = useState("");
+  const [pagoFecha, setPagoFecha] = useState(hoyISO());
+  const [pagoPeriodo, setPagoPeriodo] = useState(periodoActual());
+  const [pagoNota, setPagoNota] = useState("");
+  const [saldoRealRaw, setSaldoRealRaw] = useState(formatCOP(deuda.saldoActual));
+  const [ajusteNota, setAjusteNota] = useState("");
 
-  const escBase = { saldoInicial: deuda.saldoActual, tasaTipo: deuda.tasaTipo, tasaValor: deuda.tasaValor, cuotaMensual: deuda.cuotaMinima };
-  const simBase = simularAmortizacion(escBase);
-  const abonoExtraNum = parseCOP(abonoExtra);
-  const simExtra = abonoExtraNum > 0
-    ? simularAmortizacion({ ...escBase, abonoExtra: abonoExtraNum })
-    : null;
+  const pagadoTotal = Math.max(0, deuda.montoOriginal - deuda.saldoActual);
+  const progreso = deuda.montoOriginal > 0 ? Math.min(100, Math.round((pagadoTotal / deuda.montoOriginal) * 100)) : 0;
+  const pagosReales = pagos.filter((pago) => pago.tipo === "pago");
+  const pagadoEsteMes = pagosReales.filter((pago) => pago.fecha.startsWith(periodoActual())).reduce((total, pago) => total + pago.monto, 0);
+  const restanteCuota = Math.max(0, deuda.cuotaMinima - pagadoEsteMes);
+  const simulacionBase = deuda.cuotaMinima > 0 ? simularAmortizacion({ saldoInicial: deuda.saldoActual, tasaTipo: deuda.tasaTipo, tasaValor: deuda.tasaValor, cuotaMensual: deuda.cuotaMinima }) : null;
+  const extra = parseCOP(abonoExtra);
+  const simulacionExtra = deuda.cuotaMinima > 0 && extra > 0 ? simularAmortizacion({ saldoInicial: deuda.saldoActual, tasaTipo: deuda.tasaTipo, tasaValor: deuda.tasaValor, cuotaMensual: deuda.cuotaMinima, abonoExtra: extra }) : null;
 
-  const mesesAhorro = simExtra ? simBase.meses - simExtra.meses : 0;
-  const interesesAhorro = simExtra ? simBase.totalIntereses - simExtra.totalIntereses : 0;
+  useEffect(() => {
+    function abrirDesdeEnlace() {
+      if (window.location.hash === `#deuda-${deuda.id}`) {
+        setError("");
+        setPanel("editar");
+      }
+    }
+    abrirDesdeEnlace();
+    window.addEventListener("hashchange", abrirDesdeEnlace);
+    return () => window.removeEventListener("hashchange", abrirDesdeEnlace);
+  }, [deuda.id]);
 
-  async function handlePago(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setLoadingPago(true);
-    await registrarPago({
-      deudaId: deuda.id,
-      monto: parseCOP(pagoRaw),
-      esAbonoExtra: abonoExtraNum > 0,
-    });
-    setPagoRaw("");
-    router.refresh();
-    setLoadingPago(false);
+  function abrirPago() {
+    const sugerido = restanteCuota > 0 ? restanteCuota : deuda.cuotaMinima > 0 ? deuda.cuotaMinima : 0;
+    setPagoRaw(sugerido ? formatCOP(Math.min(sugerido, deuda.saldoActual)) : "");
+    setPagoFecha(hoyISO());
+    setPagoPeriodo(periodoActual());
+    setPagoNota("");
+    setError("");
+    setPanel("pago");
+  }
+
+  async function guardarPago() {
+    const monto = parseCOP(pagoRaw);
+    setCargando(true);
+    setError("");
+    try {
+      await registrarPago({
+        deudaId: deuda.id,
+        monto,
+        esAbonoExtra: deuda.cuotaMinima > 0 && pagadoEsteMes + monto > deuda.cuotaMinima,
+        registrarGasto: true,
+        fecha: pagoFecha,
+        periodoPresupuesto: pagoPeriodo,
+        nota: pagoNota || null,
+      });
+      setPanel(null);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No pudimos registrar el pago.");
+    } finally {
+      setCargando(false);
+    }
   }
 
   async function guardarEdicion() {
-    setLoadingEdit(true);
-    await actualizarDeuda(deuda.id, {
-      nombre,
-      montoOriginal: parseCOP(montoOriginalRaw),
-      saldoActual: parseCOP(saldoActualRaw),
-      tasaValor: parseFloat(tasaValor) || 0,
-      tasaTipo,
-      cuotaMinima: parseCOP(cuotaMinimaRaw),
-      diaPago: parseInt(diaPago) || 1,
-    });
-    router.refresh();
-    setLoadingEdit(false);
-    setEditando(false);
+    setCargando(true);
+    setError("");
+    try {
+      await actualizarDeuda(deuda.id, {
+        nombre,
+        montoOriginal: parseCOP(montoOriginalRaw),
+        tasaValor: parseFloat(tasaValor) || 0,
+        tasaTipo,
+        cuotaMinima: parseCOP(cuotaMinimaRaw),
+        diaPago: Number(diaPago) || 1,
+      });
+      setPanel(null);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No pudimos actualizar la deuda.");
+    } finally {
+      setCargando(false);
+    }
   }
 
-  function cancelarEdicion() {
-    setNombre(deuda.nombre);
-    setMontoOriginalRaw(formatCOP(deuda.montoOriginal));
-    setSaldoActualRaw(formatCOP(deuda.saldoActual));
-    setTasaValor(String(deuda.tasaValor));
-    setTasaTipo(deuda.tasaTipo);
-    setCuotaMinimaRaw(formatCOP(deuda.cuotaMinima));
-    setDiaPago(String(deuda.diaPago));
-    setEditando(false);
+  async function guardarConciliacion() {
+    setCargando(true);
+    setError("");
+    try {
+      await conciliarSaldoDeuda({ deudaId: deuda.id, saldoReal: parseCOP(saldoRealRaw), nota: ajusteNota || null });
+      setPanel(null);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No pudimos conciliar el saldo.");
+    } finally {
+      setCargando(false);
+    }
   }
 
   return (
-    <Card>
-      <CardHeader>
-        {editando ? (
-          <div className="space-y-3">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div className="space-y-1 md:col-span-2">
-                <Label className="text-xs">Nombre</Label>
-                <Input value={nombre} onChange={(e) => setNombre(e.target.value)} className="h-9 text-sm" />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Monto original</Label>
-                <Input
-                  value={montoOriginalRaw}
-                  onChange={(e) => {
-                    const v = parseCOP(e.target.value);
-                    setMontoOriginalRaw(v ? formatCOP(v) : e.target.value);
-                  }}
-                  className="h-9 text-sm"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Saldo actual</Label>
-                <Input
-                  value={saldoActualRaw}
-                  onChange={(e) => {
-                    const v = parseCOP(e.target.value);
-                    setSaldoActualRaw(v ? formatCOP(v) : e.target.value);
-                  }}
-                  className="h-9 text-sm"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Tasa (%)</Label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  value={tasaValor}
-                  onChange={(e) => setTasaValor(e.target.value)}
-                  className="h-9 text-sm"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Tipo de tasa</Label>
-                <Select value={tasaTipo} onChange={(e) => setTasaTipo(e.target.value as typeof tasaTipo)} className="h-9 text-sm">
-                  <option value="EA">E.A.</option>
-                  <option value="MV">M.V.</option>
-                  <option value="NAMV">N.A.M.V.</option>
-                </Select>
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Cuota mínima</Label>
-                <Input
-                  value={cuotaMinimaRaw}
-                  onChange={(e) => {
-                    const v = parseCOP(e.target.value);
-                    setCuotaMinimaRaw(v ? formatCOP(v) : e.target.value);
-                  }}
-                  className="h-9 text-sm"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Día de pago</Label>
-                <Input type="number" min={1} max={31} value={diaPago} onChange={(e) => setDiaPago(e.target.value)} className="h-9 text-sm" />
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <Button size="sm" onClick={guardarEdicion} disabled={loadingEdit}>
-                <Check size={14} className="mr-1" /> Guardar
-              </Button>
-              <Button size="sm" variant="ghost" onClick={cancelarEdicion}>
-                <X size={14} className="mr-1" /> Cancelar
-              </Button>
-            </div>
+    <Card id={`deuda-${deuda.id}`} className={`overflow-hidden ${deuda.cuotaMinima === 0 ? "border-amber-500/35" : ""}`}>
+      <div className={`h-1 ${deuda.cuotaMinima === 0 ? "bg-amber-500" : "bg-orange-500"}`} />
+      <CardHeader className="pb-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <CardTitle className="truncate">{deuda.nombre}</CardTitle>
+            <div className="mt-2 flex flex-wrap items-center gap-2"><Badge variant="outline">{deuda.tasaValor}% {deuda.tasaTipo}</Badge><span className="text-xs text-[var(--muted-foreground)]">vence el día {deuda.diaPago}</span></div>
           </div>
-        ) : (
-          <>
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex-1 min-w-0">
-                <CardTitle className="text-base">{deuda.nombre}</CardTitle>
-                <div className="flex items-center gap-2 mt-1">
-                  <Badge variant="outline" className="text-xs">{deuda.tasaValor}% {deuda.tasaTipo}</Badge>
-                  <span className="text-xs text-[var(--muted-foreground)]">día pago: {deuda.diaPago}</span>
-                </div>
-              </div>
-              <div className="flex items-start gap-2">
-                <div className="text-right shrink-0">
-                  <p className="text-lg font-bold text-orange-500">{formatCOP(deuda.saldoActual)}</p>
-                  <p className="text-xs text-[var(--muted-foreground)]">de {formatCOP(deuda.montoOriginal)} · {pct}% pagado</p>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="text-[var(--muted-foreground)] hover:text-[var(--foreground)] shrink-0"
-                  onClick={() => setEditando(true)}
-                  aria-label="Editar deuda"
-                >
-                  <Pencil size={15} />
-                </Button>
-              </div>
-            </div>
-            {/* Barra de progreso */}
-            <div className="mt-3 w-full bg-[var(--muted)] rounded-full h-1.5">
-              <div className="h-1.5 rounded-full bg-orange-400 transition-all" style={{ width: `${pct}%` }} />
-            </div>
-          </>
-        )}
+          <div className="text-right"><p className="text-xl font-bold tabular-nums"><DashboardValor>{formatCOP(deuda.saldoActual)}</DashboardValor></p><p className="mt-0.5 text-xs text-[var(--muted-foreground)]">saldo pendiente</p></div>
+        </div>
+        <div className="pt-3"><div className="flex justify-between text-xs"><span className="text-[var(--muted-foreground)]">{progreso}% pagado</span><DashboardValor className="text-[var(--muted-foreground)]">{formatCOP(pagadoTotal)} de {formatCOP(deuda.montoOriginal)}</DashboardValor></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--muted)]"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${progreso}%` }} /></div></div>
       </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid grid-cols-3 gap-2 rounded-xl bg-[var(--muted)]/45 p-3 text-xs">
+          <div><p className="text-[var(--muted-foreground)]">Cuota</p><p className={`mt-1 font-semibold ${deuda.cuotaMinima === 0 ? "text-amber-500" : ""}`}><DashboardValor>{deuda.cuotaMinima > 0 ? formatCOP(deuda.cuotaMinima) : "Por definir"}</DashboardValor></p></div>
+          <div><p className="text-[var(--muted-foreground)]">Este mes</p><p className="mt-1 font-semibold"><DashboardValor>{formatCOP(pagadoEsteMes)}</DashboardValor></p></div>
+          <div><p className="text-[var(--muted-foreground)]">Fin estimado</p><p className="mt-1 font-semibold">{simulacionBase && !simulacionBase.error ? fechaLibreDeuda(simulacionBase.meses) : "Sin plan"}</p></div>
+        </div>
 
-      <CardContent>
-        {/* Resumen simulación base */}
-        {simBase.error ? (
-          <p className="text-xs text-red-500">{simBase.error}</p>
-        ) : (
-          <div className="flex items-center gap-6 text-sm text-[var(--muted-foreground)] mb-4">
-            <span>Cuota: <strong className="text-[var(--foreground)]">{formatCOP(deuda.cuotaMinima)}</strong></span>
-            <span>Meses restantes: <strong className="text-[var(--foreground)]">{simBase.meses}</strong></span>
-            <span>Intereses totales: <strong className="text-[var(--foreground)]">{formatCOP(simBase.totalIntereses)}</strong></span>
+        {deuda.cuotaMinima === 0 && <button type="button" onClick={() => setPanel("editar")} className="flex w-full items-start gap-2 rounded-lg bg-amber-500/8 p-3 text-left text-sm transition-colors hover:bg-amber-500/12"><AlertCircle size={16} className="mt-0.5 shrink-0 text-amber-500" /><span><strong>Falta definir la cuota mensual.</strong><span className="mt-0.5 block text-xs text-[var(--muted-foreground)]">Sin ella no podemos calcular el plazo ni reservar el pago en tu plan.</span></span></button>}
+        {deuda.cuotaMinima > 0 && restanteCuota === 0 && <div className="flex items-center gap-2 rounded-lg bg-emerald-500/8 p-3 text-sm text-emerald-600"><Check size={16} />La cuota de este mes ya está cubierta.</div>}
+
+        {panel === "pago" && (
+          <div className="space-y-4 rounded-xl border border-orange-500/25 bg-orange-500/5 p-4">
+            <div><p className="font-semibold">Registrar pago</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">El saldo, Gastos y el presupuesto se actualizarán juntos.</p></div>
+            <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-1.5"><Label>Monto pagado</Label><Input value={pagoRaw} onChange={(e) => { const valor = parseCOP(e.target.value); setPagoRaw(valor ? formatCOP(valor) : e.target.value); }} placeholder="$ 0" /></div><div className="space-y-1.5"><Label>Fecha</Label><Input type="date" value={pagoFecha} onChange={(e) => setPagoFecha(e.target.value)} /></div><div className="space-y-1.5"><Label>Presupuesto</Label><Input type="month" value={pagoPeriodo} onChange={(e) => setPagoPeriodo(e.target.value)} /></div><div className="space-y-1.5"><Label>Nota opcional</Label><Input value={pagoNota} onChange={(e) => setPagoNota(e.target.value)} placeholder="Ej: cuota de agosto" /></div></div>
+            {deuda.cuotaMinima > 0 && pagadoEsteMes + parseCOP(pagoRaw) > deuda.cuotaMinima && <p className="text-xs font-medium text-orange-500">La parte que supera la cuota quedará identificada como abono extra.</p>}
+            {error && <p className="text-sm text-red-500">{error}</p>}
+            <div className="flex justify-end gap-2"><Button variant="ghost" size="sm" onClick={() => setPanel(null)}>Cancelar</Button><Button size="sm" onClick={guardarPago} disabled={cargando || parseCOP(pagoRaw) <= 0}>{cargando ? "Guardando..." : "Confirmar pago"}</Button></div>
           </div>
         )}
 
-        {/* Simulador de abono extra */}
-        <div className="border border-[var(--border)] rounded-lg p-4 space-y-3">
-          <p className="text-sm font-medium flex items-center gap-1.5">
-            <TrendingDown size={15} className="text-green-600" />
-            Simulador de abono extra
-          </p>
-          <div className="flex items-center gap-3">
-            <Input
-              className="max-w-[180px]"
-              placeholder="Abono extra mensual"
-              value={abonoExtra}
-              onChange={(e) => {
-                const v = parseCOP(e.target.value);
-                setAbonoExtra(v ? formatCOP(v) : e.target.value);
-              }}
-            />
-            {abonoExtra && <span className="text-xs text-[var(--muted-foreground)]">adicional a la cuota mínima</span>}
+        {panel === "editar" && (
+          <div className="space-y-4 rounded-xl border border-[var(--border)] p-4">
+            <div><p className="font-semibold">Editar condiciones</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">El saldo se corrige por separado para dejar evidencia del ajuste.</p></div>
+            <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-1.5 sm:col-span-2"><Label>Nombre</Label><Input value={nombre} onChange={(e) => setNombre(e.target.value)} /></div><div className="space-y-1.5"><Label>Monto original</Label><Input value={montoOriginalRaw} onChange={(e) => { const valor = parseCOP(e.target.value); setMontoOriginalRaw(valor ? formatCOP(valor) : e.target.value); }} /></div><div className="space-y-1.5"><Label>Cuota mensual</Label><Input value={cuotaMinimaRaw} onChange={(e) => { const valor = parseCOP(e.target.value); setCuotaMinimaRaw(valor ? formatCOP(valor) : e.target.value); }} placeholder="$ 0" /></div><div className="space-y-1.5"><Label>Tasa (%)</Label><Input type="number" step="0.01" value={tasaValor} onChange={(e) => setTasaValor(e.target.value)} /></div><div className="space-y-1.5"><Label>Tipo de tasa</Label><Select value={tasaTipo} onChange={(e) => setTasaTipo(e.target.value as typeof tasaTipo)}><option value="EA">Efectiva anual</option><option value="MV">Mensual vencida</option><option value="NAMV">Nominal anual mes vencido</option></Select></div><div className="space-y-1.5"><Label>Día de pago</Label><Input type="number" min={1} max={31} value={diaPago} onChange={(e) => setDiaPago(e.target.value)} /></div></div>
+            {error && <p className="text-sm text-red-500">{error}</p>}
+            <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" size="sm" onClick={() => { setSaldoRealRaw(formatCOP(deuda.saldoActual)); setAjusteNota(""); setPanel("conciliar"); }}><Scale size={13} className="mr-1" />Conciliar saldo</Button><Button variant="ghost" size="sm" onClick={() => setPanel(null)}>Cancelar</Button><Button size="sm" onClick={guardarEdicion} disabled={cargando}>{cargando ? "Guardando..." : "Guardar cambios"}</Button></div>
           </div>
-          {simExtra && !simExtra.error && mesesAhorro > 0 && (
-            <div className="bg-green-50 border border-green-200 rounded-md p-3 text-sm text-green-800">
-              <p>Ahorras <strong>{mesesAhorro} mes{mesesAhorro !== 1 ? "es" : ""}</strong> y <strong>{formatCOP(interesesAhorro)}</strong> en intereses.</p>
-              <p className="text-xs mt-0.5 text-green-700">Nuevo plazo: {simExtra.meses} meses · intereses totales: {formatCOP(simExtra.totalIntereses)}</p>
-            </div>
-          )}
-          {simExtra?.error && <p className="text-xs text-red-500">{simExtra.error}</p>}
-        </div>
+        )}
 
-        {/* Registrar pago */}
-        <div className="mt-4 pt-4 border-t border-[var(--border)]">
-          <form onSubmit={handlePago} className="flex items-end gap-3">
-            <div className="space-y-1.5 flex-1">
-              <Label>Registrar pago</Label>
-              <Input
-                placeholder={`Cuota mínima: ${formatCOP(deuda.cuotaMinima)}`}
-                value={pagoRaw}
-                onChange={(e) => {
-                  const v = parseCOP(e.target.value);
-                  setPagoRaw(v ? formatCOP(v) : e.target.value);
-                }}
-                required
-              />
-            </div>
-            <Button type="submit" disabled={loadingPago} size="sm">
-              {loadingPago ? "Guardando..." : "Registrar pago"}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="text-[var(--muted-foreground)] hover:text-red-500 shrink-0"
-              onClick={async () => {
-                if (confirm("¿Archivar esta deuda?")) {
-                  await eliminarDeuda(deuda.id);
-                  router.refresh();
-                }
-              }}
-            >
-              <Trash2 size={15} />
-            </Button>
-          </form>
-        </div>
+        {panel === "conciliar" && (
+          <div className="space-y-4 rounded-xl border border-[var(--border)] p-4"><div><p className="font-semibold">Conciliar saldo</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">Usa el saldo del extracto. La diferencia quedará en el historial y no afectará el presupuesto.</p></div><div className="grid gap-3 sm:grid-cols-2"><div className="space-y-1.5"><Label>Saldo real pendiente</Label><Input value={saldoRealRaw} onChange={(e) => { const valor = parseCOP(e.target.value); setSaldoRealRaw(valor ? formatCOP(valor) : e.target.value); }} /></div><div className="space-y-1.5"><Label>Motivo opcional</Label><Input value={ajusteNota} onChange={(e) => setAjusteNota(e.target.value)} placeholder="Ej: saldo según extracto" /></div></div>{error && <p className="text-sm text-red-500">{error}</p>}<div className="flex justify-end gap-2"><Button variant="ghost" size="sm" onClick={() => setPanel(null)}>Cancelar</Button><Button size="sm" onClick={guardarConciliacion} disabled={cargando}>{cargando ? "Guardando..." : "Guardar ajuste"}</Button></div></div>
+        )}
 
-        {/* Tabla amortización colapsable */}
-        {simBase.tabla.length > 0 && (
-          <div className="mt-4">
-            <button
-              type="button"
-              onClick={() => setOpen(!open)}
-              className="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
-            >
-              {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-              {open ? "Ocultar" : "Ver"} tabla de amortización
-            </button>
-            {open && (
-              <div className="mt-3 overflow-auto max-h-60 rounded border border-[var(--border)]">
-                <table className="w-full text-xs">
-                  <thead className="bg-[var(--muted)] sticky top-0">
-                    <tr>
-                      <th className="px-3 py-2 text-left font-medium">Mes</th>
-                      <th className="px-3 py-2 text-right font-medium">Cuota</th>
-                      <th className="px-3 py-2 text-right font-medium">Interés</th>
-                      <th className="px-3 py-2 text-right font-medium">Capital</th>
-                      <th className="px-3 py-2 text-right font-medium">Saldo</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border)]">
-                    {simBase.tabla.slice(0, 48).map((fila) => (
-                      <tr key={fila.mes} className="hover:bg-[var(--muted)] transition-colors">
-                        <td className="px-3 py-1.5">{fila.mes}</td>
-                        <td className="px-3 py-1.5 text-right">{formatCOP(fila.cuota)}</td>
-                        <td className="px-3 py-1.5 text-right text-red-500">{formatCOP(fila.interes)}</td>
-                        <td className="px-3 py-1.5 text-right text-green-600">{formatCOP(fila.capital)}</td>
-                        <td className="px-3 py-1.5 text-right">{formatCOP(fila.saldo)}</td>
-                      </tr>
-                    ))}
-                    {simBase.tabla.length > 48 && (
-                      <tr>
-                        <td colSpan={5} className="px-3 py-1.5 text-center text-[var(--muted-foreground)]">
-                          … {simBase.tabla.length - 48} meses más
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            )}
+        {!panel && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-4">
+            <Button size="sm" onClick={abrirPago}><ReceiptText size={14} className="mr-1.5" />Registrar pago</Button>
+            <div className="flex items-center"><Button variant="ghost" size="icon" className="h-8 w-8 text-[var(--muted-foreground)]" aria-label="Editar deuda" onClick={() => { setError(""); setPanel("editar"); }}><Pencil size={14} /></Button><Button variant="ghost" size="icon" className="h-8 w-8 text-[var(--muted-foreground)] hover:text-red-500" aria-label="Archivar deuda" onClick={() => setConfirmarArchivo(true)}><Trash2 size={14} /></Button></div>
+          </div>
+        )}
+
+        {deuda.cuotaMinima > 0 && (
+          <div className="border-t border-[var(--border)] pt-4">
+            <button type="button" onClick={() => setSimuladorAbierto((actual) => !actual)} className="flex items-center gap-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"><Calculator size={14} />{simuladorAbierto ? "Cerrar simulador" : "Simular un abono mensual"}{simuladorAbierto ? <ChevronUp size={13} /> : <ChevronDown size={13} />}</button>
+            {simuladorAbierto && <div className="mt-4 space-y-3 rounded-xl bg-[var(--muted)]/40 p-4"><div className="space-y-1.5"><Label>Abono adicional cada mes</Label><Input className="max-w-xs" value={abonoExtra} onChange={(e) => { const valor = parseCOP(e.target.value); setAbonoExtra(valor ? formatCOP(valor) : e.target.value); }} placeholder="$ 0" /></div>{simulacionBase?.error && <p className="text-xs text-amber-500">{simulacionBase.error}</p>}{simulacionExtra && !simulacionExtra.error && simulacionBase && !simulacionBase.error && <div className="grid gap-2 sm:grid-cols-2"><div className="rounded-lg bg-[var(--card)] p-3"><p className="text-xs text-[var(--muted-foreground)]">Terminarías antes</p><p className="mt-1 font-semibold">{Math.max(0, simulacionBase.meses - simulacionExtra.meses)} meses</p></div><div className="rounded-lg bg-[var(--card)] p-3"><p className="text-xs text-[var(--muted-foreground)]">Intereses que evitarías</p><p className="mt-1 font-semibold text-emerald-500"><DashboardValor>{formatCOP(Math.max(0, simulacionBase.totalIntereses - simulacionExtra.totalIntereses))}</DashboardValor></p></div></div>}<p className="text-[11px] text-[var(--muted-foreground)]">La simulación no registra pagos ni cambia tu presupuesto.</p></div>}
           </div>
         )}
       </CardContent>
+
+      <ConfirmDeleteDialog open={confirmarArchivo} title="¿Archivar esta deuda?" description={`“${deuda.nombre}” dejará de aparecer como activa, pero conservará su historial de pagos.`} confirmLabel="Sí, archivar" loadingLabel="Archivando..." onClose={() => setConfirmarArchivo(false)} onConfirm={async () => { await eliminarDeuda(deuda.id); setConfirmarArchivo(false); router.refresh(); }} />
     </Card>
   );
 }

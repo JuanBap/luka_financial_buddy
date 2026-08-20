@@ -13,8 +13,14 @@ export function parseCOP(value: string): number {
 }
 
 export function periodoActual(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const partes = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Bogota",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(new Date());
+  const anio = partes.find((parte) => parte.type === "year")?.value;
+  const mes = partes.find((parte) => parte.type === "month")?.value;
+  return `${anio}-${mes}`;
 }
 
 export function periodoLabel(periodo: string): string {
@@ -24,5 +30,12 @@ export function periodoLabel(periodo: string): string {
 }
 
 export function hoyISO(): string {
-  return new Date().toISOString().split("T")[0];
+  const partes = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Bogota",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const valor = (tipo: Intl.DateTimeFormatPartTypes) => partes.find((parte) => parte.type === tipo)?.value;
+  return `${valor("year")}-${valor("month")}-${valor("day")}`;
 }

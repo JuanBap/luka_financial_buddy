@@ -108,7 +108,9 @@ export async function getResumenPlan(periodo: string): Promise<ResumenPlan> {
   const cats = db.select().from(categorias).all();
   const catMap = new Map(cats.map((c) => [c.id, c]));
   const raices = cats.filter(
-    (c) => !c.padreId && c.nombre !== "Deudas" && c.nombre !== "Aportes"
+    // Los aportes a una deuda sí consumen presupuesto; "Aportes" (la
+    // categoría histórica de prestaciones) sigue fuera de los sobres.
+    (c) => !c.padreId && c.nombre !== "Aportes"
   );
 
   // Gasto del periodo con rollup a raíz
@@ -160,7 +162,9 @@ export async function getResumenPlan(periodo: string): Promise<ResumenPlan> {
     ingresoEsRegistrado,
     aporteTotal,
     cuotasDeudas,
-    disponible: ingresoFijo - aporteTotal - cuotasDeudas,
+    // El presupuesto parte del ingreso completo. Aportes y cuotas son
+    // obligaciones informativas hasta que el usuario registre su pago real.
+    disponible: ingresoFijo,
     gastoTotalPeriodo,
     gastoSinCategoria,
     gruposMacro,
@@ -168,7 +172,9 @@ export async function getResumenPlan(periodo: string): Promise<ResumenPlan> {
       id: c.id,
       nombre: c.nombre,
       color: c.color,
-      grupoMacro: c.grupoMacro,
+      // Las cuotas son una obligación básica aunque la categoría antigua se
+      // hubiera creado dentro de Gustos.
+      grupoMacro: c.nombre === "Deudas" ? "necesidad" : c.grupoMacro,
       gastado: gastadoPorRaiz.get(c.id) ?? 0,
       promedio3m: Math.round((promedioPorRaiz.get(c.id) ?? 0) / 3),
       presupuesto: presMap.get(c.id) ?? 0,

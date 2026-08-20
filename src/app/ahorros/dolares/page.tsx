@@ -3,13 +3,13 @@ import { getTRMActual, getTRMHistorico } from "@/server/cotizaciones";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { formatCOP } from "@/lib/money";
 import { PageHeader } from "@/components/page-header";
-import { TabsVista } from "@/components/tabs-vista";
 import { TrmChart } from "@/components/charts/trm-chart";
 import { CompraUsdForm } from "./compra-usd-form";
 import { CompraUsdRow } from "./compra-usd-row";
 import { PiggyBank, DollarSign, TrendingUp, TrendingDown, AlertCircle } from "lucide-react";
 import { getResumenPlan } from "@/server/presupuesto";
 import { periodoActual } from "@/lib/money";
+import { AhorrosTabs } from "../ahorros-tabs";
 
 export default async function DolaresPage() {
   const [compras, trmActual, historico, plan] = await Promise.all([
@@ -34,14 +34,7 @@ export default async function DolaresPage() {
         title="Ahorros"
         subtitle="Tus dólares vs. la TRM oficial"
       >
-        <TabsVista
-          activo="dolares"
-          opciones={[
-            { value: "cuentas", label: "Cuentas", href: "/ahorros" },
-            { value: "dolares", label: "Dólares", href: "/ahorros/dolares" },
-            { value: "acciones", label: "Acciones", href: "/ahorros/acciones" },
-          ]}
-        />
+        <AhorrosTabs activo="dolares" />
       </PageHeader>
 
       {!trmActual && (
@@ -52,7 +45,7 @@ export default async function DolaresPage() {
       )}
 
       {/* Stats */}
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
@@ -121,16 +114,25 @@ export default async function DolaresPage() {
         </Card>
       </div>
 
-      {/* Gráfica TRM */}
       <Card>
         <CardHeader>
-          <CardTitle>TRM de los últimos 90 días</CardTitle>
+          <CardTitle>La TRM y el momento en que compraste</CardTitle>
           <CardDescription>
-            Línea punteada: tu TRM promedio de compra. Si la TRM de hoy está por encima, tus dólares valen más pesos que cuando los compraste.
+            La línea azul muestra el mercado; cada punto naranja marca una compra tuya. Pasa sobre el punto para recordar la fecha, la tasa y cuánto recibiste.
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <TrmChart data={historico} trmPromedioCompra={trmPromedioCompra} />
+          <TrmChart
+            data={historico}
+            trmPromedioCompra={trmPromedioCompra}
+            compras={compras.map((compra) => ({
+              id: compra.id,
+              fecha: compra.fecha,
+              cantidadUsd: compra.cantidadUsd,
+              trmCompra: compra.trmCompra,
+              nota: compra.nota,
+            }))}
+          />
         </CardContent>
       </Card>
 

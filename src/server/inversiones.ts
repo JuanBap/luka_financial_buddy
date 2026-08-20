@@ -1,7 +1,7 @@
 "use server";
 import { db } from "@/db";
-import { comprasUsd, acciones, comprasAccion, movimientos } from "@/db/schema";
-import { eq, desc } from "drizzle-orm";
+import { comprasUsd, acciones, comprasAccion, movimientos, categorias } from "@/db/schema";
+import { and, eq, desc } from "drizzle-orm";
 import { ensureDb } from "@/db/migrate";
 import { revalidatePath } from "next/cache";
 
@@ -36,6 +36,45 @@ export async function crearCompraUsd(data: {
   revalidatePath("/ahorros");
   revalidatePath("/gastos");
   revalidatePath("/presupuesto");
+}
+
+export async function clasificarAhorroPendienteEnDolares(data: {
+  movimientoId: number;
+  cantidadUsd: number;
+  periodoPresupuesto?: string;
+  nota?: string | null;
+}) {
+  ensureDb();
+  if (!Number.isFinite(data.cantidadUsd) || data.cantidadUsd <= 0) throw new Error("Ingresa cuántos dólares recibiste.");
+  const movimiento = db.select().from(movimientos).where(eq(movimientos.id, data.movimientoId)).get();
+  const compraExistente = db.select().from(comprasUsd).where(eq(comprasUsd.movimientoId, data.movimientoId)).get();
+  const inversion = db.select().from(categorias).where(and(eq(categorias.nombre, "Inversión"), eq(categorias.grupoMacro, "ahorro"))).get();
+  if (!movimiento || movimiento.tipo !== "gasto" || !movimiento.esAhorro || movimiento.cuentaAhorroId || compraExistente) {
+    throw new Error("Este ahorro ya no está disponible para clasificar.");
+  }
+  if (!inversion) throw new Error("No encontramos la categoría Inversión en el presupuesto.");
+  const trmEfectiva = movimiento.monto / data.cantidadUsd;
+
+  db.transaction((tx) => {
+    tx.update(movimientos).set({
+      categoriaId: inversion.id,
+      periodoPresupuesto: data.periodoPresupuesto ?? movimiento.periodoPresupuesto ?? movimiento.fecha.slice(0, 7),
+      titulo: movimiento.titulo || "Compra de dólares",
+      nota: data.nota?.trim() || movimiento.nota,
+    }).where(eq(movimientos.id, movimiento.id)).run();
+    tx.insert(comprasUsd).values({
+      fecha: movimiento.fecha,
+      cantidadUsd: data.cantidadUsd,
+      trmCompra: trmEfectiva,
+      nota: data.nota?.trim() || movimiento.nota,
+      movimientoId: movimiento.id,
+    }).run();
+  });
+  revalidatePath("/ahorros/dolares");
+  revalidatePath("/ahorros");
+  revalidatePath("/gastos");
+  revalidatePath("/presupuesto");
+  revalidatePath("/");
 }
 
 export async function actualizarCompraUsd(

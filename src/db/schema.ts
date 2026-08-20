@@ -92,6 +92,7 @@ export const movimientos = sqliteTable("movimientos", {
   periodoPresupuesto: text("periodo_presupuesto"),
   titulo: text("titulo"),
   esAhorro: integer("es_ahorro", { mode: "boolean" }).notNull().default(false),
+  esTransferencia: integer("es_transferencia", { mode: "boolean" }).notNull().default(false),
   cuentaAhorroId: integer("cuenta_ahorro_id"),
   nota: text("nota"),
 });
@@ -153,10 +154,13 @@ export const pagosDeuda = sqliteTable("pagos_deuda", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   deudaId: integer("deuda_id").notNull(),
   fecha: text("fecha").notNull(),
+  tipo: text("tipo", { enum: ["pago", "ajuste_aumento", "ajuste_disminucion"] }).notNull().default("pago"),
   monto: integer("monto").notNull(),
   esAbonoExtra: integer("es_abono_extra", { mode: "boolean" })
     .notNull()
     .default(false),
+  nota: text("nota"),
+  movimientoId: integer("movimiento_id"),
 });
 
 export const aportes = sqliteTable("aportes", {
@@ -182,6 +186,10 @@ export const cuentasAhorro = sqliteTable("cuentas_ahorro", {
   tasaEa: real("tasa_ea").notNull().default(0),
   saldo: integer("saldo").notNull().default(0),
   color: text("color").notNull().default("#8b5cf6"),
+  tipo: text("tipo", { enum: ["liquidez", "emergencia", "meta", "otro"] }).notNull().default("liquidez"),
+  metaMonto: integer("meta_monto").notNull().default(0),
+  categoriaPresupuestoId: integer("categoria_presupuesto_id"),
+  disponibilidadDias: integer("disponibilidad_dias").notNull().default(0),
   activa: integer("activa", { mode: "boolean" }).notNull().default(true),
 });
 
@@ -189,7 +197,7 @@ export const movimientosAhorro = sqliteTable("movimientos_ahorro", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   cuentaId: integer("cuenta_id").notNull(),
   fecha: text("fecha").notNull(),
-  tipo: text("tipo", { enum: ["deposito", "retiro"] }).notNull(),
+  tipo: text("tipo", { enum: ["deposito", "retiro", "rendimiento", "transferencia_entrada", "transferencia_salida", "ajuste_entrada", "ajuste_salida"] }).notNull(),
   monto: integer("monto").notNull(),
   nota: text("nota"),
   movimientoId: integer("movimiento_id"),

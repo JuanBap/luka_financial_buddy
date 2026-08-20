@@ -1,37 +1,71 @@
 import Link from "next/link";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import {
-  TrendingUp,
-  ShoppingCart,
-  CreditCard,
-  Shield,
-  AlertCircle,
+  AlertTriangle,
   ArrowRight,
+  Banknote,
+  CalendarDays,
+  CheckCircle2,
+  CreditCard,
+  Landmark,
+  LayoutDashboard,
   PiggyBank,
-  Receipt,
+  ShoppingCart,
+  Wallet,
 } from "lucide-react";
-import { getMovimientos, getCategorias } from "@/server/gastos";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageHeader } from "@/components/page-header";
+import { PeriodoNav } from "@/components/periodo-nav";
+import { SaldoDisponibleChart, type PuntoDisponible } from "@/components/charts/saldo-disponible-chart";
+import { getMovimientosDashboard, getPagosDeudaDashboard } from "@/server/dashboard";
+import { getCategorias, getGastosFijosPeriodo } from "@/server/gastos";
 import { getFuentes } from "@/server/ingresos";
 import { getDeudas } from "@/server/deudas";
-import { getAportes } from "@/server/aportes";
 import { getCuentas } from "@/server/ahorros";
-import { getFacturaPagosPeriodo } from "@/server/facturas";
-import { getPerfil } from "@/server/configuracion";
-import { getTendenciaMensual } from "@/server/dashboard";
+import { getComprasUsd } from "@/server/inversiones";
+import { getResumenPlan } from "@/server/presupuesto";
 import { formatCOP, periodoActual, periodoLabel } from "@/lib/money";
-import { TendenciaChart, type TendenciaPunto } from "@/components/charts/tendencia-chart";
-import { DonutGastos, type DonutSlice } from "@/components/charts/donut-gastos";
-import { AcumuladoChart, type PuntoAcumulado } from "@/components/charts/acumulado-chart";
-import { Sparkline } from "@/components/charts/sparkline";
-import { PeriodoNav } from "@/components/periodo-nav";
-import { PageHeader } from "@/components/page-header";
-import { LayoutDashboard } from "lucide-react";
+import {
+  DashboardDonutPresupuesto,
+  DashboardPrivacidadButton,
+  DashboardPrivacidadProvider,
+  DashboardValor,
+} from "./dashboard-privacidad";
 
-const MESES_CORTOS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+function periodoVecino(periodo: string, delta: number) {
+  const [anio, mes] = periodo.split("-").map(Number);
+  const fecha = new Date(anio, mes - 1 + delta, 1);
+  return `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, "0")}`;
+}
 
-function tasaMensualAhorro(ea: number): number {
-  return Math.pow(1 + ea / 100, 1 / 12) - 1;
+function fechaDelPeriodo(periodo: string, dia: number) {
+  const [anio, mes] = periodo.split("-").map(Number);
+  const ultimoDia = new Date(anio, mes, 0).getDate();
+  return `${periodo}-${String(Math.min(Math.max(dia, 1), ultimoDia)).padStart(2, "0")}`;
+}
+
+function fechaCorta(fecha: string) {
+  return new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short" })
+    .format(new Date(`${fecha}T12:00:00`))
+    .replace(".", "");
+}
+
+function diasEntre(desde: Date, hasta: Date) {
+  const inicio = Date.UTC(desde.getFullYear(), desde.getMonth(), desde.getDate());
+  const fin = Date.UTC(hasta.getFullYear(), hasta.getMonth(), hasta.getDate());
+  return Math.round((fin - inicio) / 86_400_000);
+}
+
+function etiquetaVencimiento(fecha: string, esMesActual: boolean) {
+  if (!esMesActual) return fechaCorta(fecha);
+  const diferencia = diasEntre(new Date(), new Date(`${fecha}T12:00:00`));
+  if (diferencia < 0) return `Venció ${fechaCorta(fecha)}`;
+  if (diferencia === 0) return "Hoy";
+  if (diferencia === 1) return "Mañana";
+  return `En ${diferencia} días`;
+}
+
+function porcentaje(parte: number, total: number) {
+  return total > 0 ? Math.round((parte / total) * 100) : 0;
 }
 
 export default async function DashboardPage({
@@ -43,293 +77,335 @@ export default async function DashboardPage({
   const periodo = params.periodo ?? periodoActual();
   const esMesActual = periodo === periodoActual();
 
-  const [movs, fuentes, deudas, aportesTodos, cuentas, tendenciaRaw, categorias, recibosMes, perfilData] =
+  const [movimientos, categorias, fuentes, deudas, cuentas, comprasUsd, plan, gastosFijos, pagosDeuda] =
     await Promise.all([
-      getMovimientos(periodo),
+      getMovimientosDashboard(periodo),
+      getCategorias(),
       getFuentes(),
       getDeudas(),
-      getAportes(),
       getCuentas(),
-      getTendenciaMensual(),
-      getCategorias(),
-      esMesActual ? getFacturaPagosPeriodo(periodo) : Promise.resolve([]),
-      getPerfil(),
+      getComprasUsd(),
+      getResumenPlan(periodo),
+      getGastosFijosPeriodo(periodo),
+      getPagosDeudaDashboard(periodo),
     ]);
 
-  const recibosPendientes = recibosMes.filter((r) => r.pago.estado === "pendiente");
-  const totalRecibosPendientes = recibosPendientes.reduce((s, r) => s + r.pago.montoMiParte, 0);
+  const catMap = new Map(categorias.map((categoria) => [categoria.id, categoria]));
+  const salidas = movimientos.filter((movimiento) => movimiento.tipo === "gasto");
+  const totalSalidas = salidas.reduce((total, movimiento) => total + movimiento.monto, 0);
+  const ahorroInversion = salidas.reduce((total, movimiento) => {
+    const categoria = movimiento.categoriaId ? catMap.get(movimiento.categoriaId) : undefined;
+    const raiz = categoria?.padreId ? catMap.get(categoria.padreId) : categoria;
+    return total + (movimiento.esAhorro || raiz?.grupoMacro === "ahorro" ? movimiento.monto : 0);
+  }, 0);
+  const consumoReal = Math.max(0, totalSalidas - ahorroInversion);
+  const disponibleAhora = plan.disponible - totalSalidas;
 
-  const ingresosMes = movs.filter((m) => m.tipo === "ingreso").reduce((s, m) => s + m.monto, 0);
-  const gastosMes = movs.filter((m) => m.tipo === "gasto").reduce((s, m) => s + m.monto, 0);
-  const saldo = ingresosMes - gastosMes;
-  const totalDeudas = deudas.reduce((s, d) => s + d.saldoActual, 0);
-  const ingresoManual = perfilData?.ingresoNetoManual ?? 0;
-  const ingresoFijo =
-    ingresoManual > 0 ? ingresoManual : fuentes.filter((f) => f.activa).reduce((s, f) => s + f.montoMensual, 0);
+  const fijosPendientes = gastosFijos.filter(({ pago }) => pago.estado === "pendiente");
+  const totalFijosPendientes = fijosPendientes.reduce((total, { regla }) => total + regla.monto, 0);
+  const pagoPorDeuda = new Map<number, number>();
+  for (const pago of pagosDeuda) pagoPorDeuda.set(pago.deudaId, (pagoPorDeuda.get(pago.deudaId) ?? 0) + pago.monto);
+  const deudasConCuotaPendiente = deudas
+    .map((deuda) => ({
+      ...deuda,
+      cuotaPendiente: Math.max(0, deuda.cuotaMinima - (pagoPorDeuda.get(deuda.id) ?? 0)),
+    }))
+    .filter((deuda) => deuda.cuotaPendiente > 0);
+  const cuotasPendientes = deudasConCuotaPendiente.reduce((total, deuda) => total + deuda.cuotaPendiente, 0);
+  const disponibleTrasFijos = disponibleAhora - totalFijosPendientes;
+  const disponibleTrasCuotas = disponibleTrasFijos - cuotasPendientes;
 
-  const aporte = aportesTodos.find((a) => a.periodo === periodo) ?? null;
-  const aportePendiente = esMesActual && aporte?.estado === "pendiente";
+  const presupuestado = plan.categoriasRaiz.reduce((total, categoria) => total + categoria.presupuesto, 0);
+  const desfaseAsignacion = presupuestado - plan.disponible;
+  const distribucionMacro = plan.gruposMacro
+    .map((grupo) => ({
+      clave: grupo.clave,
+      nombre: grupo.nombre,
+      color: grupo.color,
+      presupuestado: plan.categoriasRaiz
+        .filter((categoria) => categoria.grupoMacro === grupo.clave)
+        .reduce((total, categoria) => total + categoria.presupuesto, 0),
+      gastado: plan.categoriasRaiz
+        .filter((categoria) => categoria.grupoMacro === grupo.clave)
+        .reduce((total, categoria) => total + categoria.gastado, 0),
+    }))
+    .filter((grupo) => grupo.presupuestado > 0 || grupo.gastado > 0);
+  const categoriasSobrepasadas = plan.categoriasRaiz
+    .filter((categoria) => categoria.grupoMacro !== "ahorro" && categoria.presupuesto > 0 && categoria.gastado > categoria.presupuesto)
+    .sort((a, b) => (b.gastado - b.presupuesto) - (a.gastado - a.presupuesto));
+  const categoriasCerca = plan.categoriasRaiz
+    .filter((categoria) => categoria.grupoMacro !== "ahorro" && categoria.presupuesto > 0 && categoria.gastado <= categoria.presupuesto && categoria.gastado / categoria.presupuesto >= 0.85)
+    .sort((a, b) => (b.gastado / b.presupuesto) - (a.gastado / a.presupuesto));
 
-  const totalAhorros = cuentas.reduce((s, c) => s + c.saldo, 0);
-  const rendimientoMes = cuentas.reduce(
-    (s, c) => s + Math.round(c.saldo * tasaMensualAhorro(c.tasaEa)),
-    0
-  );
+  const fuentesActivas = fuentes.filter((fuente) => fuente.activa);
+  const ingresoEsperado = fuentesActivas.reduce((total, fuente) => total + fuente.montoMensual, 0);
+  const fuentePrincipal = [...fuentesActivas].sort((a, b) => b.montoMensual - a.montoMensual)[0];
+  let periodoPago = periodo;
+  let fechaPago = fuentePrincipal ? fechaDelPeriodo(periodoPago, fuentePrincipal.diaPago) : null;
+  if (fechaPago && esMesActual && diasEntre(new Date(), new Date(`${fechaPago}T12:00:00`)) < 0) {
+    periodoPago = periodoVecino(periodo, 1);
+    fechaPago = fechaDelPeriodo(periodoPago, fuentePrincipal.diaPago);
+  }
+  const diasParaPago = fechaPago && esMesActual ? Math.max(0, diasEntre(new Date(), new Date(`${fechaPago}T12:00:00`))) : null;
+  const periodoFinanciado = fuentePrincipal?.financiaMesSiguiente ? periodoVecino(periodoPago, 1) : periodoPago;
+  const ingresoRegistrado = movimientos.find((movimiento) => movimiento.tipo === "ingreso");
 
-  // Tendencia: 6 meses terminando en el periodo seleccionado
-  const [anioSel, mesSel] = periodo.split("-").map(Number);
-  const tendencia: TendenciaPunto[] = [];
-  for (let i = 5; i >= 0; i--) {
-    const d = new Date(anioSel, mesSel - 1 - i, 1);
-    const p = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    const ingresos = tendenciaRaw.find((r) => r.periodo === p && r.tipo === "ingreso")?.total ?? 0;
-    const gastos = tendenciaRaw.find((r) => r.periodo === p && r.tipo === "gasto")?.total ?? 0;
-    tendencia.push({ mes: MESES_CORTOS[d.getMonth()], ingresos, gastos });
+  const [anio, mes] = periodo.split("-").map(Number);
+  const diasDelMes = new Date(anio, mes, 0).getDate();
+  const hoy = new Date();
+  const mayorDiaConSalida = salidas.reduce((mayor, movimiento) => {
+    return movimiento.fecha.slice(0, 7) === periodo ? Math.max(mayor, Number(movimiento.fecha.slice(8, 10))) : mayor;
+  }, 1);
+  const ultimoDiaGrafica = esMesActual ? Math.max(hoy.getDate(), mayorDiaConSalida) : diasDelMes;
+  const salidasPorDia = new Map<number, number>();
+  for (const salida of salidas) {
+    const dia = salida.fecha.slice(0, 7) === periodo ? Number(salida.fecha.slice(8, 10)) : 1;
+    salidasPorDia.set(dia, (salidasPorDia.get(dia) ?? 0) + salida.monto);
+  }
+  const evolucionDisponible: PuntoDisponible[] = [{ dia: 0, disponible: plan.disponible }];
+  let saldoDia = plan.disponible;
+  for (let dia = 1; dia <= ultimoDiaGrafica; dia++) {
+    saldoDia -= salidasPorDia.get(dia) ?? 0;
+    evolucionDisponible.push({ dia, disponible: saldoDia });
   }
 
-  // Acumulado día a día del periodo
-  const diasMes = new Date(anioSel, mesSel, 0).getDate();
-  const ultimoDia = esMesActual ? Math.min(new Date().getDate(), diasMes) : diasMes;
-  const netoPorDia = new Map<number, number>();
-  for (const m of movs) {
-    const dia = parseInt(m.fecha.split("-")[2]);
-    const neto = m.tipo === "ingreso" ? m.monto : -m.monto;
-    netoPorDia.set(dia, (netoPorDia.get(dia) ?? 0) + neto);
-  }
-  const acumulado: PuntoAcumulado[] = [];
-  let running = 0;
-  for (let d = 1; d <= ultimoDia; d++) {
-    running += netoPorDia.get(d) ?? 0;
-    acumulado.push({ dia: d, saldo: running });
-  }
+  const proximos = [
+    ...fijosPendientes.map(({ regla }) => ({
+      id: `fijo-${regla.id}`,
+      dia: regla.diaCobro,
+      fecha: fechaDelPeriodo(periodo, regla.diaCobro),
+      titulo: regla.titulo,
+      detalle: "Gasto fijo pendiente",
+      monto: regla.monto,
+      href: `/gastos?periodo=${periodo}`,
+      accion: "Confirmar",
+      tipo: "gasto" as const,
+    })),
+    ...(cuotasPendientes > 0 ? [{
+      id: "cuotas-deuda",
+      dia: Math.min(...deudasConCuotaPendiente.map((deuda) => deuda.diaPago)),
+      fecha: fechaDelPeriodo(periodo, Math.min(...deudasConCuotaPendiente.map((deuda) => deuda.diaPago))),
+      titulo: "Cuotas mínimas de deuda",
+      detalle: `${deudasConCuotaPendiente.length} deuda${deudasConCuotaPendiente.length === 1 ? "" : "s"} por decidir`,
+      monto: cuotasPendientes,
+      href: `/gastos?periodo=${periodo}`,
+      accion: "Hacer aporte",
+      tipo: "deuda" as const,
+    }] : []),
+    ...(fechaPago && ingresoEsperado > 0 ? [{
+      id: "proximo-ingreso",
+      dia: Number(fechaPago.slice(8, 10)),
+      fecha: fechaPago,
+      titulo: fuentePrincipal?.nombre ?? "Próximo ingreso",
+      detalle: `Financiará ${periodoLabel(periodoFinanciado)}`,
+      monto: ingresoEsperado,
+      href: "/ingresos",
+      accion: "Ver ingreso",
+      tipo: "ingreso" as const,
+    }] : []),
+  ].sort((a, b) => a.fecha.localeCompare(b.fecha));
 
-  // Dona por categoría raíz
-  const catMap = Object.fromEntries(categorias.map((c) => [c.id, c]));
-  const porCategoria = new Map<string, DonutSlice>();
-  for (const g of movs.filter((m) => m.tipo === "gasto")) {
-    const cat = g.categoriaId ? catMap[g.categoriaId] : undefined;
-    const raiz = cat?.padreId ? catMap[cat.padreId] : cat;
-    const nombre = raiz?.nombre ?? "Sin categoría";
-    const color = raiz?.color ?? "#64748b";
-    const prev = porCategoria.get(nombre);
-    porCategoria.set(nombre, { name: nombre, value: (prev?.value ?? 0) + g.monto, color });
-  }
-  const donutData = [...porCategoria.values()].sort((a, b) => b.value - a.value);
-
-  // Series para sparklines
-  const sparkIngresos = tendencia.map((t) => t.ingresos);
-  const sparkGastos = tendencia.map((t) => t.gastos);
-  const sparkAhorros = Array.from({ length: 13 }, (_, k) =>
-    cuentas.reduce((s, c) => s + Math.round(c.saldo * Math.pow(1 + tasaMensualAhorro(c.tasaEa), k)), 0)
-  );
-  const totalOriginalDeudas = deudas.reduce((s, d) => s + d.montoOriginal, 0);
-  const pctPagadoDeudas =
-    totalOriginalDeudas > 0
-      ? Math.round(((totalOriginalDeudas - totalDeudas) / totalOriginalDeudas) * 100)
-      : 0;
+  const totalLiquidez = cuentas.reduce((total, cuenta) => total + cuenta.saldo, 0);
+  const dolaresACosto = comprasUsd.reduce((total, compra) => total + Math.round(compra.cantidadUsd * compra.trmCompra), 0);
+  const totalActivosRegistrados = totalLiquidez + dolaresACosto;
+  const totalDeudas = deudas.reduce((total, deuda) => total + deuda.saldoActual, 0);
+  const patrimonioParcial = totalActivosRegistrados - totalDeudas;
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        icon={LayoutDashboard}
-        tint="#8b5cf6"
-        title="Dashboard"
-        subtitle="Tu panorama financiero"
-      >
-        {aportePendiente && (
-          <Link
-            href="/aportes"
-            className="flex items-center gap-2 bg-yellow-50 border border-yellow-200 text-yellow-800 rounded-lg px-3 py-2 text-sm hover:bg-yellow-100 transition-colors"
-          >
-            <AlertCircle size={15} />
-            <span>Aporte pendiente · <strong>{formatCOP(aporte!.total)}</strong></span>
-            <ArrowRight size={14} />
-          </Link>
-        )}
-        {recibosPendientes.length > 0 && (
-          <Link
-            href="/recibos"
-            className="flex items-center gap-2 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-3 py-2 text-sm hover:bg-amber-100 transition-colors"
-          >
-            <Receipt size={15} />
-            <span>
-              {recibosPendientes.length} recibo{recibosPendientes.length !== 1 ? "s" : ""} pendiente
-              {recibosPendientes.length !== 1 ? "s" : ""} · <strong>{formatCOP(totalRecibosPendientes)}</strong>
-            </span>
-            <ArrowRight size={14} />
-          </Link>
-        )}
-        <PeriodoNav periodo={periodo} basePath="/" />
-      </PageHeader>
+    <DashboardPrivacidadProvider>
+      <div className="space-y-6">
+        <PageHeader
+          icon={LayoutDashboard}
+          tint="#8b5cf6"
+          title="Dashboard"
+          subtitle={`Tu dinero de ${periodoLabel(periodo)}: qué queda, qué viene y qué ya pusiste a trabajar`}
+        >
+          <DashboardPrivacidadButton />
+          <PeriodoNav periodo={periodo} basePath="/" />
+        </PageHeader>
 
-      {/* Stats con mini-tendencias */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <Card>
-          <CardContent className="pt-5">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="w-7 h-7 rounded-md flex items-center justify-center bg-green-500/10 shrink-0">
-                    <TrendingUp size={15} className="text-green-500" />
-                  </div>
-                  <span className="text-xs font-medium text-[var(--muted-foreground)] truncate">
-                    Ingresos · {periodoLabel(periodo)}
-                  </span>
-                </div>
-                <p className="text-xl font-bold text-green-600 tabular-nums">{formatCOP(ingresosMes)}</p>
-                {ingresoFijo > 0 && ingresosMes === 0 && (
-                  <p className="text-xs text-[var(--muted-foreground)] mt-1">
-                    {ingresoManual > 0 ? "Neto" : "Fijo"}: {formatCOP(ingresoFijo)}
-                  </p>
-                )}
-              </div>
-              <Sparkline data={sparkIngresos} color="#22c55e" width={84} height={38} />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="pt-5">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="w-7 h-7 rounded-md flex items-center justify-center bg-red-500/10 shrink-0">
-                    <ShoppingCart size={15} className="text-red-500" />
-                  </div>
-                  <span className="text-xs font-medium text-[var(--muted-foreground)] truncate">
-                    Gastos · {periodoLabel(periodo)}
-                  </span>
-                </div>
-                <p className="text-xl font-bold text-red-500 tabular-nums">{formatCOP(gastosMes)}</p>
-                {saldo !== 0 && (
-                  <p className={`text-xs mt-1 font-medium tabular-nums ${saldo >= 0 ? "text-green-600" : "text-red-500"}`}>
-                    Saldo: {saldo >= 0 ? "+" : ""}{formatCOP(saldo)}
-                  </p>
-                )}
-              </div>
-              <Sparkline data={sparkGastos} color="#ef4444" width={84} height={38} />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="pt-5">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="w-7 h-7 rounded-md flex items-center justify-center bg-emerald-500/10 shrink-0">
-                    <PiggyBank size={15} className="text-emerald-500" />
-                  </div>
-                  <span className="text-xs font-medium text-[var(--muted-foreground)] truncate">Ahorros</span>
-                </div>
-                <p className="text-xl font-bold tabular-nums">{formatCOP(totalAhorros)}</p>
-                {rendimientoMes > 0 ? (
-                  <p className="text-xs text-emerald-500 font-medium mt-1">+{formatCOP(rendimientoMes)}/mes</p>
-                ) : (
-                  <Link href="/ahorros" className="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] mt-1 inline-block">
-                    Registra tus cuentas →
-                  </Link>
-                )}
-              </div>
-              <Sparkline data={sparkAhorros} color="#10b981" width={84} height={38} />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="pt-5">
-            <div className="flex items-center gap-2 mb-2">
-              <div className="w-7 h-7 rounded-md flex items-center justify-center bg-orange-500/10 shrink-0">
-                <CreditCard size={15} className="text-orange-500" />
-              </div>
-              <span className="text-xs font-medium text-[var(--muted-foreground)] truncate">
-                Deudas · {deudas.length} activa{deudas.length !== 1 ? "s" : ""}
-              </span>
-            </div>
-            <p className="text-xl font-bold tabular-nums">{formatCOP(totalDeudas)}</p>
-            {totalOriginalDeudas > 0 && (
-              <div className="mt-2">
-                <div className="w-full bg-[var(--muted)] rounded-full h-1.5">
-                  <div
-                    className="h-1.5 rounded-full bg-orange-400 transition-all"
-                    style={{ width: `${pctPagadoDeudas}%` }}
-                  />
-                </div>
-                <p className="text-[11px] text-[var(--muted-foreground)] mt-1">{pctPagadoDeudas}% pagado</p>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Gráficas over time */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4 items-start">
-        <Card>
-          <CardHeader>
-            <CardTitle>Ingresos vs gastos</CardTitle>
-            <CardDescription>6 meses hasta {periodoLabel(periodo)}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <TendenciaChart data={tendencia} />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Cómo va el mes, día a día</CardTitle>
-            <CardDescription>Saldo acumulado (ingresos − gastos) de {periodoLabel(periodo)}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <AcumuladoChart data={movs.length > 0 ? acumulado : []} />
-          </CardContent>
-        </Card>
-
-        <Card className="lg:col-span-2 2xl:col-span-1">
-          <CardHeader>
-            <CardTitle>Gasto por categoría</CardTitle>
-            <CardDescription>{periodoLabel(periodo)}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <DonutGastos data={donutData} total={gastosMes} />
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 items-start">
-        {/* Estado del aporte del periodo */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Shield size={16} className="text-indigo-400" /> Aporte de {periodoLabel(periodo)}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {aporte ? (
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-2xl font-bold tabular-nums">{formatCOP(aporte.total)}</p>
-                  <p className="text-xs text-[var(--muted-foreground)] mt-1">
-                    Salud {formatCOP(aporte.valorSalud)} · Pensión {formatCOP(aporte.valorPension)}
-                  </p>
-                </div>
-                <Badge variant={aporte.estado === "pagado" ? "success" : "warning"}>
-                  {aporte.estado === "pagado" ? "Registrado" : "Pendiente"}
-                </Badge>
-              </div>
-            ) : (
-              <p className="text-sm text-[var(--muted-foreground)]">
-                Sin aporte registrado para este mes.
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 items-stretch">
+          <Card className="border-violet-200 dark:border-violet-900">
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-xs font-medium text-[var(--muted-foreground)]">
+                <Wallet size={15} className="text-violet-500" /> Disponible ahora
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-2xl font-bold tabular-nums"><DashboardValor>{formatCOP(disponibleAhora)}</DashboardValor></p>
+              <p className="mt-1 text-xs text-[var(--muted-foreground)]">
+                de <DashboardValor>{formatCOP(plan.disponible)}</DashboardValor> para {periodoLabel(periodo)}
               </p>
-            )}
-            {fuentes.length === 0 && (
-              <p className="text-sm text-[var(--muted-foreground)] mt-4 border-t border-[var(--border)] pt-4">
-                Empieza en <Link href="/ingresos" className="underline font-medium">Ingresos</Link>:
-                registra tu salario y Luka calcula prestaciones, aportes y tu saldo disponible.
-              </p>
-            )}
-          </CardContent>
-        </Card>
+              <div className="mt-4 h-2 overflow-hidden rounded-full bg-violet-500/15">
+                <div className="h-full rounded-full bg-violet-500" style={{ width: `${Math.min(100, Math.max(0, porcentaje(disponibleAhora, plan.disponible)))}%` }} />
+              </div>
+              <div className="mt-3 space-y-1 border-t border-[var(--border)] pt-3 text-[11px] text-[var(--muted-foreground)]">
+                <p className="flex justify-between gap-2"><span>Después de gastos fijos</span><DashboardValor className="font-medium text-[var(--foreground)]">{formatCOP(disponibleTrasFijos)}</DashboardValor></p>
+                {cuotasPendientes > 0 && <p className="flex justify-between gap-2"><span>Si cubres cuotas mínimas</span><DashboardValor className="font-medium text-[var(--foreground)]">{formatCOP(disponibleTrasCuotas)}</DashboardValor></p>}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-xs font-medium text-[var(--muted-foreground)]">
+                <ShoppingCart size={15} /> Consumo real del mes
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-2xl font-bold tabular-nums"><DashboardValor>{formatCOP(consumoReal)}</DashboardValor></p>
+              <p className="mt-1 text-xs text-[var(--muted-foreground)]"><DashboardValor oculto="••%">{porcentaje(consumoReal, plan.disponible)}%</DashboardValor> del dinero de {periodoLabel(periodo)}</p>
+              <div className="mt-4 h-2 overflow-hidden rounded-full bg-[var(--muted)]">
+                <div className="h-full rounded-full bg-slate-400 dark:bg-slate-300" style={{ width: `${Math.min(100, porcentaje(consumoReal, plan.disponible))}%` }} />
+              </div>
+              <p className="mt-3 text-[11px] text-[var(--muted-foreground)]">No cuenta ahorro ni inversión como consumo.</p>
+            </CardContent>
+          </Card>
+
+          <Card className="border-emerald-200 dark:border-emerald-900">
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-xs font-medium text-[var(--muted-foreground)]">
+                <PiggyBank size={15} className="text-emerald-500" /> Separado para tu futuro
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-2xl font-bold tabular-nums"><DashboardValor>{formatCOP(ahorroInversion)}</DashboardValor></p>
+              <p className="mt-1 text-xs text-[var(--muted-foreground)]"><DashboardValor oculto="••%">{porcentaje(ahorroInversion, plan.disponible)}%</DashboardValor> entre ahorro e inversión</p>
+              <div className="mt-4 h-2 overflow-hidden rounded-full bg-emerald-500/15">
+                <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.min(100, porcentaje(ahorroInversion, distribucionMacro.find((grupo) => grupo.clave === "ahorro")?.presupuestado ?? ahorroInversion))}%` }} />
+              </div>
+              <p className="mt-3 flex items-center gap-1.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"><CheckCircle2 size={13} /> El dinero sigue siendo parte de tu patrimonio.</p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-xs font-medium text-[var(--muted-foreground)]">
+                <CalendarDays size={15} className="text-green-500" /> Próximo ingreso
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {fechaPago && ingresoEsperado > 0 ? <>
+                <p className="text-2xl font-bold">{diasParaPago !== null ? (diasParaPago === 0 ? "Hoy" : `${diasParaPago} días`) : fechaCorta(fechaPago)}</p>
+                <p className="mt-1 text-sm font-semibold tabular-nums text-green-600"><DashboardValor>{formatCOP(ingresoEsperado)}</DashboardValor></p>
+                <div className="mt-3 border-t border-[var(--border)] pt-3 text-[11px] text-[var(--muted-foreground)]">
+                  <p>{fuentePrincipal?.nombre}</p>
+                  <p className="mt-1">Llegaría el {fechaCorta(fechaPago)} y financiaría {periodoLabel(periodoFinanciado)}.</p>
+                </div>
+              </> : <p className="text-sm text-[var(--muted-foreground)]">No tienes un ingreso recurrente activo.</p>}
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(340px,0.75fr)] items-stretch">
+          <Card>
+            <CardHeader className="flex-row items-start justify-between gap-4">
+              <div>
+                <CardTitle>Plan de {periodoLabel(periodo)}</CardTitle>
+                <CardDescription className="mt-1">Lo presupuestado en tenue; lo usado en color sólido.</CardDescription>
+              </div>
+              <Link href={`/presupuesto?periodo=${periodo}`} className="flex shrink-0 items-center gap-1 text-xs font-medium text-violet-600 hover:underline">Editar presupuesto <ArrowRight size={13} /></Link>
+            </CardHeader>
+            <CardContent>
+              <div className="grid items-center gap-6 lg:grid-cols-[300px_minmax(0,1fr)]">
+                <div className="flex justify-center">
+                  <DashboardDonutPresupuesto data={distribucionMacro} total={presupuestado} posible={plan.disponible} size={280} />
+                </div>
+                <div className="space-y-3">
+                  {distribucionMacro.map((grupo) => {
+                    const restante = grupo.presupuestado - grupo.gastado;
+                    const escala = Math.max(grupo.presupuestado, grupo.gastado, 1);
+                    return (
+                      <div key={grupo.nombre} className="rounded-lg border border-[var(--border)] p-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <p className="flex items-center gap-2 text-sm font-medium"><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: grupo.color }} />{grupo.nombre}</p>
+                          <span className={`text-xs font-medium ${restante < 0 ? "text-red-500" : "text-[var(--muted-foreground)]"}`}><DashboardValor>{restante < 0 ? `Desfase ${formatCOP(Math.abs(restante))}` : `${formatCOP(restante)} libre`}</DashboardValor></span>
+                        </div>
+                        <div className="relative mt-2 h-2 overflow-hidden rounded-full bg-[var(--muted)]">
+                          <div className="absolute inset-y-0 left-0 rounded-full opacity-25" style={{ width: `${Math.min(100, (grupo.presupuestado / escala) * 100)}%`, backgroundColor: grupo.color }} />
+                          <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.min(100, (grupo.gastado / escala) * 100)}%`, backgroundColor: grupo.color }} />
+                        </div>
+                        <p className="mt-1.5 text-[11px] text-[var(--muted-foreground)]"><DashboardValor>{formatCOP(grupo.gastado)}</DashboardValor> usado de <DashboardValor>{formatCOP(grupo.presupuestado)}</DashboardValor></p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mt-5 grid gap-2 border-t border-[var(--border)] pt-4 sm:grid-cols-2">
+                {desfaseAsignacion > 0 && <Link href={`/presupuesto?periodo=${periodo}`} className="flex items-start gap-2 rounded-lg bg-red-500/8 p-3 text-sm hover:bg-red-500/12"><AlertTriangle size={16} className="mt-0.5 shrink-0 text-red-500" /><span>Asignaste <DashboardValor className="font-semibold">{formatCOP(desfaseAsignacion)}</DashboardValor> más de lo disponible. <span className="font-medium underline">Ajustar</span></span></Link>}
+                {categoriasSobrepasadas.slice(0, 2).map((categoria) => <div key={categoria.id} className="flex items-start gap-2 rounded-lg bg-red-500/8 p-3 text-sm"><AlertTriangle size={16} className="mt-0.5 shrink-0 text-red-500" /><span>{categoria.nombre} se pasó por <DashboardValor className="font-semibold">{formatCOP(categoria.gastado - categoria.presupuesto)}</DashboardValor>.</span></div>)}
+                {categoriasCerca.slice(0, Math.max(0, 2 - categoriasSobrepasadas.length)).map((categoria) => <div key={categoria.id} className="flex items-start gap-2 rounded-lg bg-amber-500/8 p-3 text-sm"><AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-500" /><span>A {categoria.nombre} le quedan <DashboardValor className="font-semibold">{formatCOP(categoria.presupuesto - categoria.gastado)}</DashboardValor>.</span></div>)}
+                {desfaseAsignacion <= 0 && categoriasSobrepasadas.length === 0 && categoriasCerca.length === 0 && <div className="flex items-center gap-2 rounded-lg bg-emerald-500/8 p-3 text-sm text-emerald-700 dark:text-emerald-300"><CheckCircle2 size={16} /> Tu plan está bajo control.</div>}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="flex h-full flex-col">
+            <CardHeader>
+              <CardTitle>Lo próximo</CardTitle>
+              <CardDescription>Pagos y entradas que merecen tu atención.</CardDescription>
+            </CardHeader>
+            <CardContent className="flex-1">
+              {proximos.length === 0 ? <div className="flex h-full min-h-52 items-center justify-center text-center text-sm text-[var(--muted-foreground)]">No tienes compromisos pendientes en este periodo.</div> : <div className="divide-y divide-[var(--border)]">
+                {proximos.map((item) => (
+                  <div key={item.id} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
+                    <div className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${item.tipo === "ingreso" ? "bg-green-500/10 text-green-600" : item.tipo === "deuda" ? "bg-orange-500/10 text-orange-500" : "bg-slate-500/10 text-slate-500"}`}>
+                      {item.tipo === "ingreso" ? <Banknote size={17} /> : item.tipo === "deuda" ? <CreditCard size={17} /> : <CalendarDays size={17} />}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0"><p className="truncate text-sm font-medium">{item.titulo}</p><p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">{etiquetaVencimiento(item.fecha, esMesActual)} · {item.detalle}</p></div>
+                        <DashboardValor className={`shrink-0 text-sm font-semibold tabular-nums ${item.tipo === "ingreso" ? "text-green-600" : ""}`}>{formatCOP(item.monto)}</DashboardValor>
+                      </div>
+                      <Link href={item.href} className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-violet-600 hover:underline">{item.accion} <ArrowRight size={12} /></Link>
+                    </div>
+                  </div>
+                ))}
+              </div>}
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(340px,0.75fr)] items-stretch">
+          <Card>
+            <CardHeader className="flex-row items-start justify-between gap-4">
+              <div>
+                <CardTitle>Tu disponible durante el mes</CardTitle>
+                <CardDescription className="mt-1">Comienza con el dinero que financia {periodoLabel(periodo)} y baja con cada salida registrada.</CardDescription>
+              </div>
+              <div className="shrink-0 text-right"><p className="text-[11px] text-[var(--muted-foreground)]">Ahora</p><p className="text-sm font-semibold tabular-nums"><DashboardValor>{formatCOP(disponibleAhora)}</DashboardValor></p></div>
+            </CardHeader>
+            <CardContent>
+              <SaldoDisponibleChart data={evolucionDisponible} />
+              {ingresoRegistrado && <p className="mt-2 text-xs text-[var(--muted-foreground)]">{periodoLabel(periodo)} está financiado con el ingreso recibido el {fechaCorta(ingresoRegistrado.fecha)}.</p>}
+            </CardContent>
+          </Card>
+
+          <Card className="flex h-full flex-col">
+            <CardHeader>
+              <CardTitle>Patrimonio registrado</CardTitle>
+              <CardDescription>Una vista parcial mientras consolidamos todos tus activos en COP.</CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-1 flex-col">
+              <div className="rounded-xl bg-violet-500/8 p-4">
+                <p className="text-xs text-[var(--muted-foreground)]">Activos registrados</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums"><DashboardValor>{formatCOP(totalActivosRegistrados)}</DashboardValor></p>
+              </div>
+              <div className="mt-4 space-y-3 text-sm">
+                <div className="flex items-center justify-between gap-3"><span className="flex items-center gap-2 text-[var(--muted-foreground)]"><Landmark size={15} /> Liquidez</span><DashboardValor className="font-semibold tabular-nums">{formatCOP(totalLiquidez)}</DashboardValor></div>
+                <div className="flex items-center justify-between gap-3"><span className="flex items-center gap-2 text-[var(--muted-foreground)]"><Banknote size={15} /> Dólares a costo</span><DashboardValor className="font-semibold tabular-nums">{formatCOP(dolaresACosto)}</DashboardValor></div>
+                <div className="flex items-center justify-between gap-3 border-t border-[var(--border)] pt-3"><span className="flex items-center gap-2 text-[var(--muted-foreground)]"><CreditCard size={15} /> Deudas</span><DashboardValor className="font-semibold tabular-nums">{formatCOP(totalDeudas)}</DashboardValor></div>
+              </div>
+              <div className="mt-4 border-t border-[var(--border)] pt-4">
+                <p className="text-xs text-[var(--muted-foreground)]">Patrimonio neto parcial</p>
+                <p className="mt-1 text-lg font-bold tabular-nums"><DashboardValor>{formatCOP(patrimonioParcial)}</DashboardValor></p>
+              </div>
+              <Link href="/ahorros" className="mt-auto inline-flex items-center gap-1 pt-5 text-xs font-medium text-violet-600 hover:underline">Ver activos registrados <ArrowRight size={12} /></Link>
+            </CardContent>
+          </Card>
+        </div>
       </div>
-    </div>
+    </DashboardPrivacidadProvider>
   );
 }

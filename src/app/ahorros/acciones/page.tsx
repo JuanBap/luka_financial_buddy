@@ -2,11 +2,11 @@ import { getAcciones, getTodasComprasAccion } from "@/server/inversiones";
 import { getPrecioAccion } from "@/server/cotizaciones";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { PageHeader } from "@/components/page-header";
-import { TabsVista } from "@/components/tabs-vista";
 import { AccionForm } from "./accion-form";
 import { AccionCard } from "./accion-card";
 import { PiggyBank, LineChart, TrendingUp, TrendingDown } from "lucide-react";
 import type { CompraAccion } from "@/db/schema";
+import { AhorrosTabs } from "../ahorros-tabs";
 
 function formatUsd(v: number): string {
   return `US$ ${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -55,19 +55,12 @@ export default async function AccionesPage() {
         title="Ahorros"
         subtitle="Tu portafolio de acciones con precios en vivo"
       >
-        <TabsVista
-          activo="acciones"
-          opciones={[
-            { value: "cuentas", label: "Cuentas", href: "/ahorros" },
-            { value: "dolares", label: "Dólares", href: "/ahorros/dolares" },
-            { value: "acciones", label: "Acciones", href: "/ahorros/acciones" },
-          ]}
-        />
+        <AhorrosTabs activo="acciones" />
       </PageHeader>
 
       {/* Stats */}
       {acciones.length > 0 && (
-        <div className="grid grid-cols-2 xl:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-xs font-medium text-[var(--muted-foreground)]">Invertido</CardTitle>

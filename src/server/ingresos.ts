@@ -15,7 +15,7 @@ export async function getIngresosPorPeriodo(periodo: string) {
   return db
     .select()
     .from(movimientos)
-    .where(sql`${movimientos.tipo} = 'ingreso' and coalesce(${movimientos.periodoIngreso}, substr(${movimientos.fecha}, 1, 7)) = ${periodo}`)
+    .where(sql`${movimientos.tipo} = 'ingreso' and coalesce(${movimientos.esTransferencia}, 0) = 0 and coalesce(${movimientos.periodoIngreso}, substr(${movimientos.fecha}, 1, 7)) = ${periodo}`)
     .orderBy(desc(movimientos.fecha))
     .all();
 }

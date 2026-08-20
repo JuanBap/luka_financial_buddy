@@ -1,7 +1,7 @@
 "use server";
 import { db } from "@/db";
-import { movimientos } from "@/db/schema";
-import { sql } from "drizzle-orm";
+import { movimientos, pagosDeuda } from "@/db/schema";
+import { asc, sql } from "drizzle-orm";
 import { ensureDb } from "@/db/migrate";
 
 export interface TendenciaRow {
@@ -14,11 +14,31 @@ export async function getTendenciaMensual(): Promise<TendenciaRow[]> {
   ensureDb();
   return db
     .select({
-      periodo: sql<string>`substr(${movimientos.fecha}, 1, 7)`,
+      periodo: sql<string>`coalesce(${movimientos.periodoPresupuesto}, substr(${movimientos.fecha}, 1, 7))`,
       tipo: movimientos.tipo,
       total: sql<number>`sum(${movimientos.monto})`,
     })
     .from(movimientos)
-    .groupBy(sql`substr(${movimientos.fecha}, 1, 7)`, movimientos.tipo)
+    .groupBy(sql`coalesce(${movimientos.periodoPresupuesto}, substr(${movimientos.fecha}, 1, 7))`, movimientos.tipo)
+    .all();
+}
+
+export async function getMovimientosDashboard(periodo: string) {
+  ensureDb();
+  return db
+    .select()
+    .from(movimientos)
+    .where(sql`coalesce(${movimientos.periodoPresupuesto}, substr(${movimientos.fecha}, 1, 7)) = ${periodo}`)
+    .orderBy(asc(movimientos.fecha), asc(movimientos.id))
+    .all();
+}
+
+export async function getPagosDeudaDashboard(periodo: string) {
+  ensureDb();
+  return db
+    .select()
+    .from(pagosDeuda)
+    .where(sql`substr(${pagosDeuda.fecha}, 1, 7) = ${periodo} AND ${pagosDeuda.tipo} = 'pago'`)
+    .orderBy(asc(pagosDeuda.fecha))
     .all();
 }

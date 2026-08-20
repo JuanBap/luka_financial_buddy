@@ -113,6 +113,7 @@ export function ensureDb() {
     periodo_presupuesto TEXT,
     titulo TEXT,
     es_ahorro INTEGER NOT NULL DEFAULT 0,
+    es_transferencia INTEGER NOT NULL DEFAULT 0,
     cuenta_ahorro_id INTEGER,
     nota TEXT
   )`);
@@ -129,6 +130,9 @@ export function ensureDb() {
   }
   if (!columnasMovimientos.some((c) => c.name === "es_ahorro")) {
     db.run(sql`ALTER TABLE movimientos ADD COLUMN es_ahorro INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!columnasMovimientos.some((c) => c.name === "es_transferencia")) {
+    db.run(sql`ALTER TABLE movimientos ADD COLUMN es_transferencia INTEGER NOT NULL DEFAULT 0`);
   }
   if (!columnasMovimientos.some((c) => c.name === "cuenta_ahorro_id")) {
     db.run(sql`ALTER TABLE movimientos ADD COLUMN cuenta_ahorro_id INTEGER`);
@@ -189,9 +193,17 @@ export function ensureDb() {
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     deuda_id INTEGER NOT NULL,
     fecha TEXT NOT NULL,
+    tipo TEXT NOT NULL DEFAULT 'pago',
     monto INTEGER NOT NULL,
-    es_abono_extra INTEGER NOT NULL DEFAULT 0
+    es_abono_extra INTEGER NOT NULL DEFAULT 0,
+    nota TEXT,
+    movimiento_id INTEGER
   )`);
+  const columnasPagosDeuda = db.all(sql`PRAGMA table_info(pagos_deuda)`) as { name: string }[];
+  if (!columnasPagosDeuda.some((c) => c.name === "tipo")) db.run(sql`ALTER TABLE pagos_deuda ADD COLUMN tipo TEXT NOT NULL DEFAULT 'pago'`);
+  if (!columnasPagosDeuda.some((c) => c.name === "nota")) db.run(sql`ALTER TABLE pagos_deuda ADD COLUMN nota TEXT`);
+  if (!columnasPagosDeuda.some((c) => c.name === "movimiento_id")) db.run(sql`ALTER TABLE pagos_deuda ADD COLUMN movimiento_id INTEGER`);
+  db.run(sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_pagos_deuda_movimiento ON pagos_deuda(movimiento_id) WHERE movimiento_id IS NOT NULL`);
 
   db.run(sql`CREATE TABLE IF NOT EXISTS aportes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -214,8 +226,17 @@ export function ensureDb() {
     tasa_ea REAL NOT NULL DEFAULT 0,
     saldo INTEGER NOT NULL DEFAULT 0,
     color TEXT NOT NULL DEFAULT '#8b5cf6',
+    tipo TEXT NOT NULL DEFAULT 'liquidez',
+    meta_monto INTEGER NOT NULL DEFAULT 0,
+    categoria_presupuesto_id INTEGER,
+    disponibilidad_dias INTEGER NOT NULL DEFAULT 0,
     activa INTEGER NOT NULL DEFAULT 1
   )`);
+  const columnasCuentasAhorro = db.all(sql`PRAGMA table_info(cuentas_ahorro)`) as { name: string }[];
+  if (!columnasCuentasAhorro.some((c) => c.name === "tipo")) db.run(sql`ALTER TABLE cuentas_ahorro ADD COLUMN tipo TEXT NOT NULL DEFAULT 'liquidez'`);
+  if (!columnasCuentasAhorro.some((c) => c.name === "meta_monto")) db.run(sql`ALTER TABLE cuentas_ahorro ADD COLUMN meta_monto INTEGER NOT NULL DEFAULT 0`);
+  if (!columnasCuentasAhorro.some((c) => c.name === "categoria_presupuesto_id")) db.run(sql`ALTER TABLE cuentas_ahorro ADD COLUMN categoria_presupuesto_id INTEGER`);
+  if (!columnasCuentasAhorro.some((c) => c.name === "disponibilidad_dias")) db.run(sql`ALTER TABLE cuentas_ahorro ADD COLUMN disponibilidad_dias INTEGER NOT NULL DEFAULT 0`);
 
   db.run(sql`CREATE TABLE IF NOT EXISTS movimientos_ahorro (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -372,7 +393,6 @@ export function ensureDb() {
   const ropaId = asegurarRaiz("Ropa", "#14b8a6", "shopping-bag");
   const tecnologiaId = asegurarRaiz("Tecnología", "#6366f1", "laptop");
   asegurarRaiz("Ayudas", "#0ea5e9", "hand-heart");
-  asegurarRaiz("Ahorro", "#10b981", "piggy-bank", "ahorro");
 
   const renombrarSubcategoria = (anterior: string, siguiente: string, padreId: number, nuevoPadreId = padreId) => {
     const categoria = db.select().from(schema.categorias).where(sql`${schema.categorias.nombre} = ${anterior} AND ${schema.categorias.padreId} = ${padreId}`).get();
@@ -397,4 +417,69 @@ export function ensureDb() {
     ["Hardware y periféricos", tecnologiaId, "#6366f1", "monitor"], ["Software y apps", tecnologiaId, "#6366f1", "app-window"], ["Videojuegos", tecnologiaId, "#6366f1", "gamepad-2"], ["Reparaciones y soporte", tecnologiaId, "#6366f1", "wrench"], ["Cursos y herramientas digitales", tecnologiaId, "#6366f1", "graduation-cap"],
   ] as const;
   for (const [nombre, padreId, color, icono] of subcategorias) asegurarSubcategoria(nombre, padreId, color, icono);
+
+  // La antigua categoría genérica "Ahorro" dejó de ser útil cuando el plan
+  // se separó en Liquidez e Inversión. Solo se retira si está completamente
+  // vacía para nunca borrar información diligenciada por el usuario.
+  db.run(sql`DELETE FROM categorias
+    WHERE nombre = 'Ahorro' AND padre_id IS NULL AND grupo_macro = 'ahorro'
+      AND NOT EXISTS (SELECT 1 FROM categorias hijas WHERE hijas.padre_id = categorias.id)
+      AND NOT EXISTS (SELECT 1 FROM presupuestos WHERE presupuestos.categoria_id = categorias.id)
+      AND NOT EXISTS (SELECT 1 FROM movimientos WHERE movimientos.categoria_id = categorias.id)`);
+
+  // Enriquece las cuentas históricas sin cambiar sus saldos. La categoría
+  // vinculada permite clasificar aportes desde el presupuesto sin pedirle al
+  // usuario que entienda la estructura interna de categorías.
+  const liquidez = db.select().from(schema.categorias)
+    .where(sql`${schema.categorias.nombre} = 'Liquidez' AND ${schema.categorias.grupoMacro} = 'ahorro'`).get();
+  db.run(sql`UPDATE cuentas_ahorro
+    SET tipo = 'emergencia', meta_monto = CASE WHEN meta_monto = 0 THEN 3000000 ELSE meta_monto END
+    WHERE lower(nombre) LIKE '%emergen%'`);
+  if (liquidez) {
+    db.run(sql`UPDATE cuentas_ahorro
+      SET categoria_presupuesto_id = ${liquidez.id}
+      WHERE categoria_presupuesto_id IS NULL AND tipo IN ('liquidez', 'emergencia')`);
+  }
+
+  // Bases antiguas podían editar el saldo directamente, por lo que el libro
+  // de movimientos no siempre coincide. Registramos una sola conciliación
+  // trazable por la diferencia y preservamos el saldo que ya veía el usuario.
+  const cuentasPorConciliar = db.all(sql`
+    SELECT c.id, c.saldo,
+      coalesce(sum(CASE
+        WHEN ma.tipo IN ('deposito', 'rendimiento', 'transferencia_entrada', 'ajuste_entrada') THEN ma.monto
+        WHEN ma.tipo IN ('retiro', 'transferencia_salida', 'ajuste_salida') THEN -ma.monto
+        ELSE 0
+      END), 0) AS saldo_movimientos
+    FROM cuentas_ahorro c
+    LEFT JOIN movimientos_ahorro ma ON ma.cuenta_id = c.id
+    GROUP BY c.id, c.saldo
+  `) as { id: number; saldo: number; saldo_movimientos: number }[];
+  for (const cuenta of cuentasPorConciliar) {
+    const diferencia = cuenta.saldo - cuenta.saldo_movimientos;
+    if (diferencia === 0) continue;
+    db.run(sql`INSERT INTO movimientos_ahorro (cuenta_id, fecha, tipo, monto, nota)
+      VALUES (${cuenta.id}, date('now', 'localtime'), ${diferencia > 0 ? "ajuste_entrada" : "ajuste_salida"}, ${Math.abs(diferencia)}, 'Ajuste de conciliación del saldo histórico')`);
+  }
+
+  // Conserva saldos históricos de deuda y explica cualquier diferencia entre
+  // el monto original, los pagos registrados y el saldo que ya veía el usuario.
+  const deudasPorConciliar = db.all(sql`
+    SELECT d.id, d.monto_original, d.saldo_actual,
+      coalesce(sum(CASE
+        WHEN pd.tipo IN ('pago', 'ajuste_disminucion') THEN pd.monto
+        WHEN pd.tipo = 'ajuste_aumento' THEN -pd.monto
+        ELSE 0
+      END), 0) AS reduccion_registrada
+    FROM deudas d
+    LEFT JOIN pagos_deuda pd ON pd.deuda_id = d.id
+    GROUP BY d.id, d.monto_original, d.saldo_actual
+  `) as { id: number; monto_original: number; saldo_actual: number; reduccion_registrada: number }[];
+  for (const deuda of deudasPorConciliar) {
+    const saldoSegunMovimientos = deuda.monto_original - deuda.reduccion_registrada;
+    const diferencia = deuda.saldo_actual - saldoSegunMovimientos;
+    if (diferencia === 0) continue;
+    db.run(sql`INSERT INTO pagos_deuda (deuda_id, fecha, tipo, monto, es_abono_extra, nota)
+      VALUES (${deuda.id}, date('now', '-5 hours'), ${diferencia > 0 ? "ajuste_aumento" : "ajuste_disminucion"}, ${Math.abs(diferencia)}, 0, 'Ajuste de conciliación del saldo histórico')`);
+  }
 }
