@@ -1,10 +1,14 @@
 import type { Config } from "drizzle-kit";
 
+if (!process.env.DATABASE_URL) {
+  throw new Error("Falta DATABASE_URL para ejecutar Drizzle.");
+}
+
 export default {
   schema: "./src/db/schema.ts",
   out: "./drizzle",
-  dialect: "sqlite",
+  dialect: "postgresql",
   dbCredentials: {
-    url: "./luka.db",
+    url: process.env.DATABASE_URL,
   },
 } satisfies Config;

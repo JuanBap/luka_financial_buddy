@@ -1,7 +1,7 @@
 import { Landmark, PiggyBank, Plus, Sparkles, Wallet } from "lucide-react";
 import { getCuentas, getMovimientosAhorro } from "@/server/ahorros";
 import { getResumenPlan } from "@/server/presupuesto";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/page-header";
 import { formatCOP, periodoActual } from "@/lib/money";
 import { DashboardPrivacidadButton, DashboardPrivacidadProvider, DashboardValor } from "@/app/dashboard-privacidad";

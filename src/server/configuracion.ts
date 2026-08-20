@@ -6,13 +6,13 @@ import { ensureDb } from "@/db/migrate";
 import { revalidatePath } from "next/cache";
 
 export async function getConfigLegal() {
-  ensureDb();
-  return db.select().from(configLegal).orderBy(desc(configLegal.anio)).get() ?? null;
+  await ensureDb();
+  return await db.select().from(configLegal).orderBy(desc(configLegal.anio)).limit(1).then((rows) => rows[0]) ?? null;
 }
 
 export async function getPerfil() {
-  ensureDb();
-  return db.select().from(perfil).get() ?? null;
+  await ensureDb();
+  return await db.select().from(perfil).limit(1).then((rows) => rows[0]) ?? null;
 }
 
 export async function actualizarPerfil(data: {
@@ -22,18 +22,18 @@ export async function actualizarPerfil(data: {
   nivelRiesgoArl?: number;
   ingresoNetoManual?: number;
 }) {
-  ensureDb();
-  const p = db.select().from(perfil).get();
+  await ensureDb();
+  const p = await db.select().from(perfil).limit(1).then((rows) => rows[0]);
   if (p) {
-    db.update(perfil).set(data).where(eq(perfil.id, p.id)).run();
+    await db.update(perfil).set(data).where(eq(perfil.id, p.id));
   } else {
-    db.insert(perfil).values({
+    await db.insert(perfil).values({
       nombre: data.nombre ?? "Mi perfil",
       esquemaAportes: data.esquemaAportes ?? "independiente",
       diaLimitePlanilla: data.diaLimitePlanilla ?? 10,
       nivelRiesgoArl: data.nivelRiesgoArl ?? 1,
       ingresoNetoManual: data.ingresoNetoManual ?? 0,
-    }).run();
+    });
   }
   revalidatePath("/configuracion");
   revalidatePath("/aportes");
@@ -50,16 +50,16 @@ export async function actualizarConfigLegal(data: {
   pctIbc: number;
   pctArl: number;
 }) {
-  ensureDb();
-  const existing = db.select().from(configLegal).where(eq(configLegal.anio, data.anio)).get();
+  await ensureDb();
+  const existing = await db.select().from(configLegal).where(eq(configLegal.anio, data.anio)).limit(1).then((rows) => rows[0]);
   if (existing) {
-    db.update(configLegal).set(data).where(eq(configLegal.id, existing.id)).run();
+    await db.update(configLegal).set(data).where(eq(configLegal.id, existing.id));
   } else {
-    db.insert(configLegal).values({
+    await db.insert(configLegal).values({
       ...data,
       pctSaludEmp: 0.04,
       pctPensionEmp: 0.04,
-    }).run();
+    });
   }
   revalidatePath("/configuracion");
   revalidatePath("/aportes");

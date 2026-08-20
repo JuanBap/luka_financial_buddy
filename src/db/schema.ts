@@ -1,20 +1,21 @@
-import { sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
+import { pgTable, text, integer, serial, doublePrecision, boolean, uniqueIndex } from "drizzle-orm/pg-core";
+import { isNotNull } from "drizzle-orm";
 
-export const configLegal = sqliteTable("config_legal", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const configLegal = pgTable("config_legal", {
+  id: serial("id").primaryKey(),
   anio: integer("anio").notNull().unique(),
   smmlv: integer("smmlv").notNull(),
   auxTransporte: integer("aux_transporte").notNull(),
-  pctSaludEmp: real("pct_salud_emp").notNull(),
-  pctPensionEmp: real("pct_pension_emp").notNull(),
-  pctSaludInd: real("pct_salud_ind").notNull(),
-  pctPensionInd: real("pct_pension_ind").notNull(),
-  pctIbc: real("pct_ibc").notNull(),
-  pctArl: real("pct_arl").notNull(),
+  pctSaludEmp: doublePrecision("pct_salud_emp").notNull(),
+  pctPensionEmp: doublePrecision("pct_pension_emp").notNull(),
+  pctSaludInd: doublePrecision("pct_salud_ind").notNull(),
+  pctPensionInd: doublePrecision("pct_pension_ind").notNull(),
+  pctIbc: doublePrecision("pct_ibc").notNull(),
+  pctArl: doublePrecision("pct_arl").notNull(),
 });
 
-export const perfil = sqliteTable("perfil", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const perfil = pgTable("perfil", {
+  id: serial("id").primaryKey(),
   nombre: text("nombre").notNull(),
   esquemaAportes: text("esquema_aportes", {
     enum: ["empleado", "independiente"],
@@ -29,8 +30,8 @@ export const perfil = sqliteTable("perfil", {
   ingresoNetoManual: integer("ingreso_neto_manual").notNull().default(0),
 });
 
-export const fuentesIngreso = sqliteTable("fuentes_ingreso", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const fuentesIngreso = pgTable("fuentes_ingreso", {
+  id: serial("id").primaryKey(),
   nombre: text("nombre").notNull(),
   tipo: text("tipo", { enum: ["salarial", "bono", "otro"] }).notNull(),
   contratoTipo: text("contrato_tipo", {
@@ -45,25 +46,25 @@ export const fuentesIngreso = sqliteTable("fuentes_ingreso", {
   montoBrutoMensual: integer("monto_bruto_mensual").notNull().default(0),
   montoSalarialNeto: integer("monto_salarial_neto").notNull().default(0),
   montoBonoNeto: integer("monto_bono_neto").notNull().default(0),
-  pctPrestacional: real("pct_prestacional").notNull().default(1),
-  financiaMesSiguiente: integer("financia_mes_siguiente", { mode: "boolean" })
+  pctPrestacional: doublePrecision("pct_prestacional").notNull().default(1),
+  financiaMesSiguiente: boolean("financia_mes_siguiente")
     .notNull()
     .default(false),
-  incluyeEnIbc: integer("incluye_en_ibc", { mode: "boolean" })
+  incluyeEnIbc: boolean("incluye_en_ibc")
     .notNull()
     .default(false),
-  recurrente: integer("recurrente", { mode: "boolean" }).notNull().default(true),
-  prorratearPrimerMes: integer("prorratear_primer_mes", { mode: "boolean" })
+  recurrente: boolean("recurrente").notNull().default(true),
+  prorratearPrimerMes: boolean("prorratear_primer_mes")
     .notNull()
     .default(true),
   fechaFin: text("fecha_fin"),
   diaPago: integer("dia_pago").notNull().default(31),
-  activa: integer("activa", { mode: "boolean" }).notNull().default(true),
+  activa: boolean("activa").notNull().default(true),
   fechaInicio: text("fecha_inicio").notNull(),
 });
 
-export const categorias = sqliteTable("categorias", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const categorias = pgTable("categorias", {
+  id: serial("id").primaryKey(),
   nombre: text("nombre").notNull(),
   padreId: integer("padre_id"),
   color: text("color").notNull().default("#64748b"),
@@ -71,16 +72,16 @@ export const categorias = sqliteTable("categorias", {
   grupoMacro: text("grupo_macro").notNull().default("gusto"),
 });
 
-export const gruposPresupuesto = sqliteTable("grupos_presupuesto", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const gruposPresupuesto = pgTable("grupos_presupuesto", {
+  id: serial("id").primaryKey(),
   clave: text("clave").notNull().unique(),
   nombre: text("nombre").notNull(),
   color: text("color").notNull(),
   orden: integer("orden").notNull().default(0),
 });
 
-export const movimientos = sqliteTable("movimientos", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const movimientos = pgTable("movimientos", {
+  id: serial("id").primaryKey(),
   fecha: text("fecha").notNull(),
   tipo: text("tipo", { enum: ["ingreso", "gasto"] }).notNull(),
   monto: integer("monto").notNull(),
@@ -91,25 +92,25 @@ export const movimientos = sqliteTable("movimientos", {
   periodoIngreso: text("periodo_ingreso"),
   periodoPresupuesto: text("periodo_presupuesto"),
   titulo: text("titulo"),
-  esAhorro: integer("es_ahorro", { mode: "boolean" }).notNull().default(false),
-  esTransferencia: integer("es_transferencia", { mode: "boolean" }).notNull().default(false),
+  esAhorro: boolean("es_ahorro").notNull().default(false),
+  esTransferencia: boolean("es_transferencia").notNull().default(false),
   cuentaAhorroId: integer("cuenta_ahorro_id"),
   nota: text("nota"),
 });
 
-export const componentesIngreso = sqliteTable("componentes_ingreso", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const componentesIngreso = pgTable("componentes_ingreso", {
+  id: serial("id").primaryKey(),
   movimientoId: integer("movimiento_id").notNull(),
   tipo: text("tipo", { enum: ["salario", "bono", "prima", "otro"] }).notNull(),
   nombre: text("nombre").notNull(),
   monto: integer("monto").notNull(),
-  generaPrestaciones: integer("genera_prestaciones", { mode: "boolean" })
+  generaPrestaciones: boolean("genera_prestaciones")
     .notNull()
     .default(false),
 });
 
-export const gastosRecurrentes = sqliteTable("gastos_recurrentes", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const gastosRecurrentes = pgTable("gastos_recurrentes", {
+  id: serial("id").primaryKey(),
   titulo: text("titulo").notNull(),
   monto: integer("monto").notNull(),
   categoriaId: integer("categoria_id"),
@@ -117,54 +118,60 @@ export const gastosRecurrentes = sqliteTable("gastos_recurrentes", {
   diaCobro: integer("dia_cobro").notNull().default(1),
   fechaInicio: text("fecha_inicio").notNull(),
   nota: text("nota"),
-  activa: integer("activa", { mode: "boolean" }).notNull().default(true),
+  activa: boolean("activa").notNull().default(true),
 });
 
-export const pagosGastoRecurrente = sqliteTable("pagos_gasto_recurrente", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const pagosGastoRecurrente = pgTable("pagos_gasto_recurrente", {
+  id: serial("id").primaryKey(),
   gastoRecurrenteId: integer("gasto_recurrente_id").notNull(),
   periodo: text("periodo").notNull(),
   estado: text("estado", { enum: ["pendiente", "pagado"] }).notNull().default("pendiente"),
   fechaPago: text("fecha_pago"),
   movimientoId: integer("movimiento_id"),
-});
+}, (table) => [
+  uniqueIndex("idx_pago_gasto_recurrente_periodo").on(table.gastoRecurrenteId, table.periodo),
+]);
 
-export const presupuestos = sqliteTable("presupuestos", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const presupuestos = pgTable("presupuestos", {
+  id: serial("id").primaryKey(),
   categoriaId: integer("categoria_id").notNull(),
   periodo: text("periodo").notNull(),
   monto: integer("monto").notNull(),
-});
+}, (table) => [
+  uniqueIndex("idx_presupuesto_categoria_periodo").on(table.categoriaId, table.periodo),
+]);
 
-export const deudas = sqliteTable("deudas", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const deudas = pgTable("deudas", {
+  id: serial("id").primaryKey(),
   nombre: text("nombre").notNull(),
   montoOriginal: integer("monto_original").notNull(),
   saldoActual: integer("saldo_actual").notNull(),
-  tasaValor: real("tasa_valor").notNull(),
+  tasaValor: doublePrecision("tasa_valor").notNull(),
   tasaTipo: text("tasa_tipo", { enum: ["EA", "MV", "NAMV"] })
     .notNull()
     .default("EA"),
   cuotaMinima: integer("cuota_minima").notNull(),
   diaPago: integer("dia_pago").notNull().default(1),
-  activa: integer("activa", { mode: "boolean" }).notNull().default(true),
+  activa: boolean("activa").notNull().default(true),
 });
 
-export const pagosDeuda = sqliteTable("pagos_deuda", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const pagosDeuda = pgTable("pagos_deuda", {
+  id: serial("id").primaryKey(),
   deudaId: integer("deuda_id").notNull(),
   fecha: text("fecha").notNull(),
   tipo: text("tipo", { enum: ["pago", "ajuste_aumento", "ajuste_disminucion"] }).notNull().default("pago"),
   monto: integer("monto").notNull(),
-  esAbonoExtra: integer("es_abono_extra", { mode: "boolean" })
+  esAbonoExtra: boolean("es_abono_extra")
     .notNull()
     .default(false),
   nota: text("nota"),
   movimientoId: integer("movimiento_id"),
-});
+}, (table) => [
+  uniqueIndex("idx_pagos_deuda_movimiento").on(table.movimientoId).where(isNotNull(table.movimientoId)),
+]);
 
-export const aportes = sqliteTable("aportes", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const aportes = pgTable("aportes", {
+  id: serial("id").primaryKey(),
   periodo: text("periodo").notNull().unique(),
   ibc: integer("ibc").notNull(),
   valorSalud: integer("valor_salud").notNull(),
@@ -179,32 +186,34 @@ export const aportes = sqliteTable("aportes", {
   movimientoId: integer("movimiento_id"),
 });
 
-export const cuentasAhorro = sqliteTable("cuentas_ahorro", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const cuentasAhorro = pgTable("cuentas_ahorro", {
+  id: serial("id").primaryKey(),
   nombre: text("nombre").notNull(),
   entidad: text("entidad").notNull().default(""),
-  tasaEa: real("tasa_ea").notNull().default(0),
+  tasaEa: doublePrecision("tasa_ea").notNull().default(0),
   saldo: integer("saldo").notNull().default(0),
   color: text("color").notNull().default("#8b5cf6"),
   tipo: text("tipo", { enum: ["liquidez", "emergencia", "meta", "otro"] }).notNull().default("liquidez"),
   metaMonto: integer("meta_monto").notNull().default(0),
   categoriaPresupuestoId: integer("categoria_presupuesto_id"),
   disponibilidadDias: integer("disponibilidad_dias").notNull().default(0),
-  activa: integer("activa", { mode: "boolean" }).notNull().default(true),
+  activa: boolean("activa").notNull().default(true),
 });
 
-export const movimientosAhorro = sqliteTable("movimientos_ahorro", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const movimientosAhorro = pgTable("movimientos_ahorro", {
+  id: serial("id").primaryKey(),
   cuentaId: integer("cuenta_id").notNull(),
   fecha: text("fecha").notNull(),
   tipo: text("tipo", { enum: ["deposito", "retiro", "rendimiento", "transferencia_entrada", "transferencia_salida", "ajuste_entrada", "ajuste_salida"] }).notNull(),
   monto: integer("monto").notNull(),
   nota: text("nota"),
   movimientoId: integer("movimiento_id"),
-});
+}, (table) => [
+  uniqueIndex("idx_movimientos_ahorro_movimiento").on(table.movimientoId).where(isNotNull(table.movimientoId)),
+]);
 
-export const facturas = sqliteTable("facturas", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const facturas = pgTable("facturas", {
+  id: serial("id").primaryKey(),
   nombre: text("nombre").notNull(),
   categoriaId: integer("categoria_id"),
   // 1 = mensual, 2 = bimestral, 3 = trimestral, etc.
@@ -213,14 +222,14 @@ export const facturas = sqliteTable("facturas", {
   mesReferencia: text("mes_referencia").notNull(),
   diaVencimiento: integer("dia_vencimiento").notNull().default(10),
   montoEstimado: integer("monto_estimado").notNull().default(0),
-  compartida: integer("compartida", { mode: "boolean" }).notNull().default(false),
+  compartida: boolean("compartida").notNull().default(false),
   // % del total que le corresponde a él cuando la factura es compartida
-  pctMiParte: real("pct_mi_parte").notNull().default(100),
-  activa: integer("activa", { mode: "boolean" }).notNull().default(true),
+  pctMiParte: doublePrecision("pct_mi_parte").notNull().default(100),
+  activa: boolean("activa").notNull().default(true),
 });
 
-export const facturaPagos = sqliteTable("factura_pagos", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const facturaPagos = pgTable("factura_pagos", {
+  id: serial("id").primaryKey(),
   facturaId: integer("factura_id").notNull(),
   periodo: text("periodo").notNull(),
   montoTotal: integer("monto_total").notNull(),
@@ -231,32 +240,36 @@ export const facturaPagos = sqliteTable("factura_pagos", {
   fechaVencimiento: text("fecha_vencimiento").notNull(),
   fechaPago: text("fecha_pago"),
   movimientoId: integer("movimiento_id"),
-});
+}, (table) => [
+  uniqueIndex("idx_factura_pago_periodo").on(table.facturaId, table.periodo),
+]);
 
-export const comprasUsd = sqliteTable("compras_usd", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const comprasUsd = pgTable("compras_usd", {
+  id: serial("id").primaryKey(),
   fecha: text("fecha").notNull(),
-  cantidadUsd: real("cantidad_usd").notNull(),
+  cantidadUsd: doublePrecision("cantidad_usd").notNull(),
   // TRM (COP por USD) vigente el día de la compra
-  trmCompra: real("trm_compra").notNull(),
+  trmCompra: doublePrecision("trm_compra").notNull(),
   nota: text("nota"),
   movimientoId: integer("movimiento_id"),
-});
+}, (table) => [
+  uniqueIndex("idx_compras_usd_movimiento").on(table.movimientoId).where(isNotNull(table.movimientoId)),
+]);
 
-export const acciones = sqliteTable("acciones", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  ticker: text("ticker").notNull(),
+export const acciones = pgTable("acciones", {
+  id: serial("id").primaryKey(),
+  ticker: text("ticker").notNull().unique(),
   nombre: text("nombre").notNull().default(""),
-  activa: integer("activa", { mode: "boolean" }).notNull().default(true),
+  activa: boolean("activa").notNull().default(true),
 });
 
-export const comprasAccion = sqliteTable("compras_accion", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const comprasAccion = pgTable("compras_accion", {
+  id: serial("id").primaryKey(),
   accionId: integer("accion_id").notNull(),
   fecha: text("fecha").notNull(),
-  cantidad: real("cantidad").notNull(),
+  cantidad: doublePrecision("cantidad").notNull(),
   // Precio por acción en la moneda nativa del ticker (usualmente USD)
-  precioCompra: real("precio_compra").notNull(),
+  precioCompra: doublePrecision("precio_compra").notNull(),
   nota: text("nota"),
 });
 

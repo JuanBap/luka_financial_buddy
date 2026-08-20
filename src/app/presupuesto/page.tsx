@@ -93,6 +93,7 @@ export default async function PresupuestoPage({
       </Card>
 
       <PresupuestoEditor
+        key={periodo}
         items={items}
         gruposMacro={plan.gruposMacro}
         disponible={plan.disponible}

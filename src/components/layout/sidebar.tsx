@@ -12,7 +12,9 @@ import {
   Receipt,
   Shield,
   Settings,
+  LogOut,
 } from "lucide-react";
+import { cerrarSesion } from "@/server/auth";
 
 const navItems = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -30,7 +32,7 @@ function esActivo(pathname: string, href: string): boolean {
   return pathname === href || (href !== "/" && pathname.startsWith(href));
 }
 
-export function Sidebar() {
+export function Sidebar({ email }: { email?: string }) {
   const pathname = usePathname();
 
   return (
@@ -72,7 +74,12 @@ export function Sidebar() {
         </nav>
 
         <div className="p-4 border-t border-[var(--border)]">
-          <p className="text-xs text-[var(--muted-foreground)]">v1.0 · datos locales</p>
+          <p className="mb-2 truncate text-xs text-[var(--muted-foreground)]">{email}</p>
+          <form action={cerrarSesion}>
+            <button className="flex w-full items-center gap-2 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]" type="submit">
+              <LogOut size={14} /> Cerrar sesión
+            </button>
+          </form>
         </div>
       </aside>
 

@@ -8,43 +8,43 @@ import { periodoActual, hoyISO } from "@/lib/money";
 import { calcularPila } from "@/lib/engine/pila";
 
 export async function getAportes() {
-  ensureDb();
-  return db.select().from(aportes).orderBy(desc(aportes.periodo)).all();
+  await ensureDb();
+  return await db.select().from(aportes).orderBy(desc(aportes.periodo));
 }
 
 export async function getAporteActual() {
-  ensureDb();
+  await ensureDb();
   const periodo = periodoActual();
-  return db.select().from(aportes).where(eq(aportes.periodo, periodo)).get() ?? null;
+  return await db.select().from(aportes).where(eq(aportes.periodo, periodo)).limit(1).then((rows) => rows[0]) ?? null;
 }
 
 export async function getPerfil() {
-  ensureDb();
-  return db.select().from(perfil).get() ?? null;
+  await ensureDb();
+  return await db.select().from(perfil).limit(1).then((rows) => rows[0]) ?? null;
 }
 
 export async function regenerarAporte(periodo?: string) {
-  ensureDb();
+  await ensureDb();
   const p = periodo ?? periodoActual();
-  db.delete(aportes).where(eq(aportes.periodo, p)).run();
+  await db.delete(aportes).where(eq(aportes.periodo, p));
   revalidatePath("/aportes");
   revalidatePath("/");
 }
 
 export async function generarAporte(periodo?: string) {
-  ensureDb();
+  await ensureDb();
   const p = periodo ?? periodoActual();
 
-  const existing = db.select().from(aportes).where(eq(aportes.periodo, p)).get();
+  const existing = await db.select().from(aportes).where(eq(aportes.periodo, p)).limit(1).then((rows) => rows[0]);
   if (existing) return existing;
 
-  const config = db.select().from(configLegal).orderBy(desc(configLegal.anio)).get();
+  const config = await db.select().from(configLegal).orderBy(desc(configLegal.anio)).limit(1).then((rows) => rows[0]);
   if (!config) throw new Error("No hay configuración legal. Ve a Configuración.");
 
-  const perfilData = db.select().from(perfil).get();
+  const perfilData = await db.select().from(perfil).limit(1).then((rows) => rows[0]);
   if (!perfilData) throw new Error("No hay perfil configurado.");
 
-  const fuentes = db.select().from(fuentesIngreso).where(eq(fuentesIngreso.activa, true)).all();
+  const fuentes = await db.select().from(fuentesIngreso).where(eq(fuentesIngreso.activa, true));
 
   // Para empleados, la base excluye el componente no prestacional de una
   // compensación mixta. Para independientes se conserva la lógica del IBC.
@@ -74,7 +74,7 @@ export async function generarAporte(periodo?: string) {
   const [anio, mes] = p.split("-").map(Number);
   const fechaLimite = `${anio}-${String(mes).padStart(2, "0")}-${String(perfilData.diaLimitePlanilla).padStart(2, "0")}`;
 
-  db.insert(aportes).values({
+  await db.insert(aportes).values({
     periodo: p,
     ibc: resultado.ibc,
     valorSalud: resultado.salud,
@@ -83,30 +83,30 @@ export async function generarAporte(periodo?: string) {
     total: resultado.total,
     estado: "pendiente",
     fechaLimite,
-  }).run();
+  });
 
   revalidatePath("/aportes");
   revalidatePath("/");
-  return db.select().from(aportes).where(eq(aportes.periodo, p)).get()!;
+  return await db.select().from(aportes).where(eq(aportes.periodo, p)).limit(1).then((rows) => rows[0])!;
 }
 
 export async function marcarAportePagado(id: number) {
-  ensureDb();
-  const aporte = db.select().from(aportes).where(eq(aportes.id, id)).get();
+  await ensureDb();
+  const aporte = await db.select().from(aportes).where(eq(aportes.id, id)).limit(1).then((rows) => rows[0]);
   if (!aporte) return;
 
   const fecha = hoyISO();
-  const mov = db.insert(movimientos).values({
+  const [mov] = await db.insert(movimientos).values({
     fecha,
     tipo: "gasto",
     monto: aporte.total,
     nota: `Planilla PILA ${aporte.periodo}`,
-  }).run();
+  }).returning({ id: movimientos.id });
 
-  db.update(aportes)
-    .set({ estado: "pagado", fechaPago: fecha, movimientoId: Number(mov.lastInsertRowid) })
+  await db.update(aportes)
+    .set({ estado: "pagado", fechaPago: fecha, movimientoId: mov.id })
     .where(eq(aportes.id, id))
-    .run();
+    ;
 
   revalidatePath("/aportes");
   revalidatePath("/");

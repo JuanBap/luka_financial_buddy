@@ -26,7 +26,7 @@ export function FacturaPagoCard({ factura, pago }: { factura: Factura; pago: Fac
   const [totalRaw, setTotalRaw] = useState(formatCOP(pago.montoTotal));
   const [miParteRaw, setMiParteRaw] = useState(formatCOP(pago.montoMiParte));
   const [loading, setLoading] = useState(false);
-  const Icono = elegirIcono(factura.nombre);
+  const icono = elegirIcono(factura.nombre);
 
   async function confirmar() {
     setLoading(true);
@@ -45,7 +45,9 @@ export function FacturaPagoCard({ factura, pago }: { factura: Factura; pago: Fac
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-amber-500/10">
-            <Icono size={17} className="text-amber-500" />
+            {icono === Zap ? <Zap size={17} className="text-amber-500" /> :
+              icono === Droplets ? <Droplets size={17} className="text-amber-500" /> :
+                <Receipt size={17} className="text-amber-500" />}
           </div>
           <div className="min-w-0">
             <p className="text-sm font-medium">{factura.nombre}</p>

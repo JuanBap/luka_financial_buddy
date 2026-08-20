@@ -11,34 +11,34 @@ export interface TendenciaRow {
 }
 
 export async function getTendenciaMensual(): Promise<TendenciaRow[]> {
-  ensureDb();
+  await ensureDb();
   return db
     .select({
       periodo: sql<string>`coalesce(${movimientos.periodoPresupuesto}, substr(${movimientos.fecha}, 1, 7))`,
       tipo: movimientos.tipo,
-      total: sql<number>`sum(${movimientos.monto})`,
+      total: sql<number>`sum(${movimientos.monto})`.mapWith(Number),
     })
     .from(movimientos)
     .groupBy(sql`coalesce(${movimientos.periodoPresupuesto}, substr(${movimientos.fecha}, 1, 7))`, movimientos.tipo)
-    .all();
+    ;
 }
 
 export async function getMovimientosDashboard(periodo: string) {
-  ensureDb();
+  await ensureDb();
   return db
     .select()
     .from(movimientos)
     .where(sql`coalesce(${movimientos.periodoPresupuesto}, substr(${movimientos.fecha}, 1, 7)) = ${periodo}`)
     .orderBy(asc(movimientos.fecha), asc(movimientos.id))
-    .all();
+    ;
 }
 
 export async function getPagosDeudaDashboard(periodo: string) {
-  ensureDb();
+  await ensureDb();
   return db
     .select()
     .from(pagosDeuda)
     .where(sql`substr(${pagosDeuda.fecha}, 1, 7) = ${periodo} AND ${pagosDeuda.tipo} = 'pago'`)
     .orderBy(asc(pagosDeuda.fecha))
-    .all();
+    ;
 }

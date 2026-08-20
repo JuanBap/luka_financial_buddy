@@ -23,12 +23,12 @@ function montoValido(monto: number) {
 }
 
 export async function getCuentas() {
-  ensureDb();
-  return db.select().from(cuentasAhorro).where(eq(cuentasAhorro.activa, true)).all();
+  await ensureDb();
+  return await db.select().from(cuentasAhorro).where(eq(cuentasAhorro.activa, true));
 }
 
 export async function getMovimientosAhorro() {
-  ensureDb();
+  await ensureDb();
   return db
     .select({
       id: movimientosAhorro.id,
@@ -44,17 +44,17 @@ export async function getMovimientosAhorro() {
     .from(movimientosAhorro)
     .leftJoin(cuentasAhorro, eq(movimientosAhorro.cuentaId, cuentasAhorro.id))
     .orderBy(desc(movimientosAhorro.fecha), desc(movimientosAhorro.id))
-    .all();
+    ;
 }
 
 export async function getAhorrosPendientes() {
-  ensureDb();
-  return db.select().from(movimientos).where(and(
+  await ensureDb();
+  return await db.select().from(movimientos).where(and(
     eq(movimientos.tipo, "gasto"),
     eq(movimientos.esAhorro, true),
     isNull(movimientos.cuentaAhorroId),
     notExists(db.select({ id: comprasUsd.id }).from(comprasUsd).where(eq(comprasUsd.movimientoId, movimientos.id)))
-  )).orderBy(desc(movimientos.fecha)).all();
+  )).orderBy(desc(movimientos.fecha));
 }
 
 export async function clasificarAhorroPendiente(
@@ -63,30 +63,30 @@ export async function clasificarAhorroPendiente(
   periodoPresupuesto?: string,
   categoriaId?: number
 ) {
-  ensureDb();
-  const movimiento = db.select().from(movimientos).where(eq(movimientos.id, movimientoId)).get();
-  const cuenta = db.select().from(cuentasAhorro).where(eq(cuentasAhorro.id, cuentaId)).get();
+  await ensureDb();
+  const movimiento = await db.select().from(movimientos).where(eq(movimientos.id, movimientoId)).limit(1).then((rows) => rows[0]);
+  const cuenta = await db.select().from(cuentasAhorro).where(eq(cuentasAhorro.id, cuentaId)).limit(1).then((rows) => rows[0]);
   if (!movimiento || !movimiento.esAhorro || movimiento.cuentaAhorroId || !cuenta) {
     throw new Error("Este ahorro ya no está disponible para clasificar.");
   }
   const categoria = categoriaId ?? cuenta.categoriaPresupuestoId ?? movimiento.categoriaId;
   if (!categoria) throw new Error("Vincula esta cuenta a una categoría de ahorro antes de clasificar el movimiento.");
 
-  db.transaction((tx) => {
-    tx.update(movimientos).set({
+  await db.transaction(async (tx) => {
+    await tx.update(movimientos).set({
       cuentaAhorroId: cuentaId,
       categoriaId: categoria,
       periodoPresupuesto: periodoPresupuesto ?? movimiento.periodoPresupuesto ?? movimiento.fecha.slice(0, 7),
-    }).where(eq(movimientos.id, movimientoId)).run();
-    tx.insert(movimientosAhorro).values({
+    }).where(eq(movimientos.id, movimientoId));
+    await tx.insert(movimientosAhorro).values({
       cuentaId,
       fecha: movimiento.fecha,
       tipo: "deposito",
       monto: movimiento.monto,
       nota: movimiento.titulo ?? movimiento.nota ?? "Ahorro clasificado",
       movimientoId,
-    }).run();
-    tx.update(cuentasAhorro).set({ saldo: cuenta.saldo + movimiento.monto }).where(eq(cuentasAhorro.id, cuentaId)).run();
+    });
+    await tx.update(cuentasAhorro).set({ saldo: cuenta.saldo + movimiento.monto }).where(eq(cuentasAhorro.id, cuentaId));
   });
   revalidarAhorros();
 }
@@ -102,10 +102,10 @@ export async function crearCuenta(data: {
   categoriaPresupuestoId?: number | null;
   disponibilidadDias?: number;
 }) {
-  ensureDb();
+  await ensureDb();
   if (!data.nombre.trim()) throw new Error("La cuenta necesita un nombre.");
   const saldo = Math.max(0, Math.round(data.saldo));
-  const result = db.insert(cuentasAhorro).values({
+  const [cuentaCreada] = await db.insert(cuentasAhorro).values({
     nombre: data.nombre.trim(),
     entidad: data.entidad.trim(),
     tasaEa: Math.max(0, data.tasaEa),
@@ -116,16 +116,16 @@ export async function crearCuenta(data: {
     categoriaPresupuestoId: data.categoriaPresupuestoId ?? null,
     disponibilidadDias: Math.max(0, Math.round(data.disponibilidadDias ?? 0)),
     activa: true,
-  }).run();
-  const cuentaId = Number(result.lastInsertRowid);
+  }).returning({ id: cuentasAhorro.id });
+  const cuentaId = cuentaCreada.id;
   if (saldo > 0) {
-    db.insert(movimientosAhorro).values({
+    await db.insert(movimientosAhorro).values({
       cuentaId,
       fecha: hoyISO(),
       tipo: "ajuste_entrada",
       monto: saldo,
       nota: "Saldo inicial declarado",
-    }).run();
+    });
   }
   revalidarAhorros();
 }
@@ -137,15 +137,15 @@ export async function registrarAporteCuenta(data: {
   periodoPresupuesto?: string;
   nota?: string;
 }) {
-  ensureDb();
+  await ensureDb();
   const monto = montoValido(data.monto);
-  const cuenta = db.select().from(cuentasAhorro).where(eq(cuentasAhorro.id, data.cuentaId)).get();
+  const cuenta = await db.select().from(cuentasAhorro).where(eq(cuentasAhorro.id, data.cuentaId)).limit(1).then((rows) => rows[0]);
   if (!cuenta?.categoriaPresupuestoId) throw new Error("Esta cuenta todavía no tiene un sobre de presupuesto vinculado.");
   const fecha = data.fecha ?? hoyISO();
   const periodo = data.periodoPresupuesto ?? periodoActual();
 
-  db.transaction((tx) => {
-    const movimiento = tx.insert(movimientos).values({
+  await db.transaction(async (tx) => {
+    const [movimiento] = await tx.insert(movimientos).values({
       fecha,
       tipo: "gasto",
       monto,
@@ -155,16 +155,16 @@ export async function registrarAporteCuenta(data: {
       esAhorro: true,
       cuentaAhorroId: cuenta.id,
       nota: data.nota?.trim() || null,
-    }).run();
-    tx.insert(movimientosAhorro).values({
+    }).returning({ id: movimientos.id });
+    await tx.insert(movimientosAhorro).values({
       cuentaId: cuenta.id,
       fecha,
       tipo: "deposito",
       monto,
       nota: data.nota?.trim() || `Aporte desde el presupuesto de ${periodo}`,
-      movimientoId: Number(movimiento.lastInsertRowid),
-    }).run();
-    tx.update(cuentasAhorro).set({ saldo: cuenta.saldo + monto }).where(eq(cuentasAhorro.id, cuenta.id)).run();
+      movimientoId: movimiento.id,
+    });
+    await tx.update(cuentasAhorro).set({ saldo: cuenta.saldo + monto }).where(eq(cuentasAhorro.id, cuenta.id));
   });
   revalidarAhorros();
 }
@@ -176,16 +176,16 @@ export async function retirarAhorroADisponible(data: {
   periodoPresupuesto?: string;
   nota?: string;
 }) {
-  ensureDb();
+  await ensureDb();
   const solicitado = montoValido(data.monto);
-  const cuenta = db.select().from(cuentasAhorro).where(eq(cuentasAhorro.id, data.cuentaId)).get();
+  const cuenta = await db.select().from(cuentasAhorro).where(eq(cuentasAhorro.id, data.cuentaId)).limit(1).then((rows) => rows[0]);
   if (!cuenta) throw new Error("No encontramos esa cuenta.");
   if (solicitado > cuenta.saldo) throw new Error("El retiro supera el saldo de la cuenta.");
   const fecha = data.fecha ?? hoyISO();
   const periodo = data.periodoPresupuesto ?? periodoActual();
 
-  db.transaction((tx) => {
-    const movimiento = tx.insert(movimientos).values({
+  await db.transaction(async (tx) => {
+    const [movimiento] = await tx.insert(movimientos).values({
       fecha,
       tipo: "ingreso",
       monto: solicitado,
@@ -194,16 +194,16 @@ export async function retirarAhorroADisponible(data: {
       esTransferencia: true,
       cuentaAhorroId: cuenta.id,
       nota: data.nota?.trim() || null,
-    }).run();
-    tx.insert(movimientosAhorro).values({
+    }).returning({ id: movimientos.id });
+    await tx.insert(movimientosAhorro).values({
       cuentaId: cuenta.id,
       fecha,
       tipo: "retiro",
       monto: solicitado,
       nota: data.nota?.trim() || `Vuelto al disponible de ${periodo}`,
-      movimientoId: Number(movimiento.lastInsertRowid),
-    }).run();
-    tx.update(cuentasAhorro).set({ saldo: cuenta.saldo - solicitado }).where(eq(cuentasAhorro.id, cuenta.id)).run();
+      movimientoId: movimiento.id,
+    });
+    await tx.update(cuentasAhorro).set({ saldo: cuenta.saldo - solicitado }).where(eq(cuentasAhorro.id, cuenta.id));
   });
   revalidarAhorros();
 }
@@ -215,21 +215,21 @@ export async function transferirAhorro(data: {
   fecha?: string;
   nota?: string;
 }) {
-  ensureDb();
+  await ensureDb();
   if (data.cuentaOrigenId === data.cuentaDestinoId) throw new Error("Elige dos cuentas diferentes.");
   const monto = montoValido(data.monto);
-  const origen = db.select().from(cuentasAhorro).where(eq(cuentasAhorro.id, data.cuentaOrigenId)).get();
-  const destino = db.select().from(cuentasAhorro).where(eq(cuentasAhorro.id, data.cuentaDestinoId)).get();
+  const origen = await db.select().from(cuentasAhorro).where(eq(cuentasAhorro.id, data.cuentaOrigenId)).limit(1).then((rows) => rows[0]);
+  const destino = await db.select().from(cuentasAhorro).where(eq(cuentasAhorro.id, data.cuentaDestinoId)).limit(1).then((rows) => rows[0]);
   if (!origen || !destino) throw new Error("No encontramos una de las cuentas.");
   if (monto > origen.saldo) throw new Error("La transferencia supera el saldo de la cuenta de origen.");
   const fecha = data.fecha ?? hoyISO();
   const nota = data.nota?.trim();
 
-  db.transaction((tx) => {
-    tx.insert(movimientosAhorro).values({ cuentaId: origen.id, fecha, tipo: "transferencia_salida", monto, nota: nota || `Transferencia a ${destino.nombre}` }).run();
-    tx.insert(movimientosAhorro).values({ cuentaId: destino.id, fecha, tipo: "transferencia_entrada", monto, nota: nota || `Transferencia desde ${origen.nombre}` }).run();
-    tx.update(cuentasAhorro).set({ saldo: origen.saldo - monto }).where(eq(cuentasAhorro.id, origen.id)).run();
-    tx.update(cuentasAhorro).set({ saldo: destino.saldo + monto }).where(eq(cuentasAhorro.id, destino.id)).run();
+  await db.transaction(async (tx) => {
+    await tx.insert(movimientosAhorro).values({ cuentaId: origen.id, fecha, tipo: "transferencia_salida", monto, nota: nota || `Transferencia a ${destino.nombre}` });
+    await tx.insert(movimientosAhorro).values({ cuentaId: destino.id, fecha, tipo: "transferencia_entrada", monto, nota: nota || `Transferencia desde ${origen.nombre}` });
+    await tx.update(cuentasAhorro).set({ saldo: origen.saldo - monto }).where(eq(cuentasAhorro.id, origen.id));
+    await tx.update(cuentasAhorro).set({ saldo: destino.saldo + monto }).where(eq(cuentasAhorro.id, destino.id));
   });
   revalidarAhorros();
 }
@@ -240,13 +240,13 @@ export async function registrarRendimientoCuenta(data: {
   fecha?: string;
   nota?: string;
 }) {
-  ensureDb();
+  await ensureDb();
   const monto = montoValido(data.monto);
-  const cuenta = db.select().from(cuentasAhorro).where(eq(cuentasAhorro.id, data.cuentaId)).get();
+  const cuenta = await db.select().from(cuentasAhorro).where(eq(cuentasAhorro.id, data.cuentaId)).limit(1).then((rows) => rows[0]);
   if (!cuenta) throw new Error("No encontramos esa cuenta.");
-  db.transaction((tx) => {
-    tx.insert(movimientosAhorro).values({ cuentaId: cuenta.id, fecha: data.fecha ?? hoyISO(), tipo: "rendimiento", monto, nota: data.nota?.trim() || "Rendimiento abonado" }).run();
-    tx.update(cuentasAhorro).set({ saldo: cuenta.saldo + monto }).where(eq(cuentasAhorro.id, cuenta.id)).run();
+  await db.transaction(async (tx) => {
+    await tx.insert(movimientosAhorro).values({ cuentaId: cuenta.id, fecha: data.fecha ?? hoyISO(), tipo: "rendimiento", monto, nota: data.nota?.trim() || "Rendimiento abonado" });
+    await tx.update(cuentasAhorro).set({ saldo: cuenta.saldo + monto }).where(eq(cuentasAhorro.id, cuenta.id));
   });
   revalidarAhorros();
 }
@@ -257,21 +257,21 @@ export async function ajustarSaldoCuenta(data: {
   fecha?: string;
   nota?: string;
 }) {
-  ensureDb();
-  const cuenta = db.select().from(cuentasAhorro).where(eq(cuentasAhorro.id, data.cuentaId)).get();
+  await ensureDb();
+  const cuenta = await db.select().from(cuentasAhorro).where(eq(cuentasAhorro.id, data.cuentaId)).limit(1).then((rows) => rows[0]);
   if (!cuenta) throw new Error("No encontramos esa cuenta.");
   const saldoReal = Math.max(0, Math.round(data.saldoReal));
   const diferencia = saldoReal - cuenta.saldo;
   if (diferencia === 0) return;
-  db.transaction((tx) => {
-    tx.insert(movimientosAhorro).values({
+  await db.transaction(async (tx) => {
+    await tx.insert(movimientosAhorro).values({
       cuentaId: cuenta.id,
       fecha: data.fecha ?? hoyISO(),
       tipo: diferencia > 0 ? "ajuste_entrada" : "ajuste_salida",
       monto: Math.abs(diferencia),
       nota: data.nota?.trim() || "Ajuste para conciliar con el saldo real",
-    }).run();
-    tx.update(cuentasAhorro).set({ saldo: saldoReal }).where(eq(cuentasAhorro.id, cuenta.id)).run();
+    });
+    await tx.update(cuentasAhorro).set({ saldo: saldoReal }).where(eq(cuentasAhorro.id, cuenta.id));
   });
   revalidarAhorros();
 }
@@ -289,30 +289,30 @@ export async function actualizarCuenta(
     disponibilidadDias: number;
   }
 ) {
-  ensureDb();
-  db.update(cuentasAhorro).set({
+  await ensureDb();
+  await db.update(cuentasAhorro).set({
     ...data,
     nombre: data.nombre.trim(),
     entidad: data.entidad.trim(),
     tasaEa: Math.max(0, data.tasaEa),
     metaMonto: Math.max(0, Math.round(data.metaMonto)),
     disponibilidadDias: Math.max(0, Math.round(data.disponibilidadDias)),
-  }).where(eq(cuentasAhorro.id, id)).run();
+  }).where(eq(cuentasAhorro.id, id));
   revalidarAhorros();
 }
 
 export async function actualizarMetaFondoEmergencia(cuentaId: number, metaMonto: number) {
-  ensureDb();
-  const cuenta = db.select().from(cuentasAhorro).where(eq(cuentasAhorro.id, cuentaId)).get();
+  await ensureDb();
+  const cuenta = await db.select().from(cuentasAhorro).where(eq(cuentasAhorro.id, cuentaId)).limit(1).then((rows) => rows[0]);
   if (!cuenta || !cuenta.activa || cuenta.tipo !== "emergencia") throw new Error("No encontramos el fondo de emergencia.");
   const meta = Math.round(metaMonto);
   if (!Number.isFinite(meta) || meta <= 0) throw new Error("La meta debe ser mayor que cero.");
-  db.update(cuentasAhorro).set({ metaMonto: meta }).where(eq(cuentasAhorro.id, cuentaId)).run();
+  await db.update(cuentasAhorro).set({ metaMonto: meta }).where(eq(cuentasAhorro.id, cuentaId));
   revalidarAhorros();
 }
 
 export async function archivarCuenta(id: number) {
-  ensureDb();
-  db.update(cuentasAhorro).set({ activa: false }).where(eq(cuentasAhorro.id, id)).run();
+  await ensureDb();
+  await db.update(cuentasAhorro).set({ activa: false }).where(eq(cuentasAhorro.id, id));
   revalidarAhorros();
 }

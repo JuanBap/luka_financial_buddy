@@ -1,36 +1,63 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Luka — Financial buddy
 
-## Getting Started
+Aplicación financiera personal construida con Next.js 16, PostgreSQL de Supabase, Supabase Auth y Drizzle ORM. Está preparada para ejecutarse localmente y desplegarse en Vercel sin almacenamiento local persistente.
 
-First, run the development server:
+## Configuración local
+
+1. Crea un proyecto en Supabase.
+2. Copia `.env.example` como `.env.local` y completa:
+   - `DATABASE_URL`: usa la cadena **Transaction pooler** (puerto `6543`) de Supabase.
+   - `NEXT_PUBLIC_SUPABASE_URL`.
+   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (o la anon key antigua).
+3. Crea el esquema y los datos iniciales:
+
+```bash
+npm run db:migrate
+```
+
+4. En Supabase, abre **Authentication > Users** y crea el usuario que usará Luka. La interfaz no permite registro público para evitar que terceros accedan a la información financiera compartida de esta instancia.
+5. Inicia la aplicación:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+La aplicación queda disponible en [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Importar los datos locales existentes
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Después de aplicar las migraciones, puedes reemplazar los datos iniciales de Supabase con el contenido de `luka.db`:
 
-## Learn More
+```bash
+npm run db:import-sqlite -- --replace
+```
 
-To learn more about Next.js, take a look at the following resources:
+El importador no sube el archivo SQLite a Git y no imprime valores financieros. `--replace` es obligatorio porque el proceso vacía las tablas de negocio del destino antes de copiarlas. Para otra ruta usa `SQLITE_PATH=/ruta/base.db`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Despliegue en Vercel
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. Importa el repositorio en Vercel.
+2. Agrega las mismas tres variables en **Project Settings > Environment Variables** para Production (y Preview si deseas que los previews usen esa base).
+3. Despliega. Vercel detecta `vercel-build`, ejecuta las migraciones pendientes de Drizzle y luego compila Next.js.
 
-## Deploy on Vercel
+No agregues una `NEXT_PUBLIC_` delante de `DATABASE_URL`: esa variable es exclusivamente del servidor. La URL y la publishable key sí son públicas por diseño; nunca uses la `service_role` key en una variable pública.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Comandos
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npm run dev          # desarrollo
+npm run typecheck    # tipos de TypeScript
+npm run lint         # ESLint
+npm run build        # build de Next.js
+npm run db:generate  # genera una migración al cambiar el esquema
+npm run db:migrate   # aplica migraciones a DATABASE_URL
+npm run db:studio    # inspección con Drizzle Studio
+npm run db:import-sqlite -- --replace # copia la base local a Supabase
+```
+
+## Arquitectura de datos
+
+- Las consultas de la aplicación se ejecutan únicamente en Server Components y Server Actions.
+- El driver usa `prepare: false` y una conexión por instancia para ser compatible con el transaction pooler de Supabase y el runtime serverless de Vercel.
+- Supabase Auth protege todas las rutas de negocio; `/login` es la única ruta pública de la interfaz.
+- El esquema vive en `src/db/schema.ts` y las migraciones versionadas en `drizzle/`.

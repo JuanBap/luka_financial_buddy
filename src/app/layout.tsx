@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist } from "next/font/google";
 import "./globals.css";
 import { Sidebar } from "@/components/layout/sidebar";
+import { createClient } from "@/lib/supabase/server";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist-sans" });
 
@@ -10,13 +11,18 @@ export const metadata: Metadata = {
   description: "Tu planner financiero personal",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export const dynamic = "force-dynamic";
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+
   return (
     <html lang="es" suppressHydrationWarning>
       <body className={`${geist.variable} antialiased`}>
         <div className="min-h-screen">
-          <Sidebar />
-          <main className="lg:ml-60 min-h-screen bg-[var(--background)]">
+          {user && <Sidebar email={user.email} />}
+          <main className={`${user ? "lg:ml-60" : ""} min-h-screen bg-[var(--background)]`}>
             <div className="max-w-screen-2xl mx-auto p-4 sm:p-6 lg:p-8 2xl:px-12">
               {children}
             </div>

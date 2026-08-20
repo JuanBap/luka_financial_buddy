@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { actualizarGrupoPresupuesto, crearGrupoPresupuesto, eliminarGrupoPresupuesto, guardarPresupuestos } from "@/server/presupuesto";
@@ -81,13 +81,9 @@ export function PresupuestoEditor({
       .reduce((total, categoria) => total + categoria.gastado, 0),
   }));
 
-  useEffect(() => {
-    setValores(Object.fromEntries(items.map((categoria) => [categoria.id, categoria.presupuesto])));
-    setGuardado(false);
-  }, [items, periodo]);
-  useEffect(() => {
-    if (!gruposMacro.some((grupo) => grupo.clave === macroSeleccionado) && gruposMacro[0]) setMacroSeleccionado(gruposMacro[0].clave);
-  }, [gruposMacro, macroSeleccionado]);
+  const macroActivo = gruposMacro.some((grupo) => grupo.clave === macroSeleccionado)
+    ? macroSeleccionado
+    : gruposMacro[0]?.clave ?? "gusto";
 
   function setValor(id: number, monto: number) {
     setGuardado(false);
@@ -109,7 +105,7 @@ export function PresupuestoEditor({
     setErrorCategoria("");
     setCategoriaModal(categoria);
     setNombreCategoria(categoria === "nueva" ? "" : categoria.nombre);
-    setGrupoCategoria(categoria === "nueva" ? macroSeleccionado : categoria.grupo);
+    setGrupoCategoria(categoria === "nueva" ? macroActivo : categoria.grupo);
   }
 
   async function guardarCategoria() {
@@ -155,8 +151,8 @@ export function PresupuestoEditor({
     }
   }
 
-  const grupoActivo = (gruposMacro.find((grupo) => grupo.clave === macroSeleccionado) ?? gruposMacro[0])!;
-  const categoriasActivas = items.filter((categoria) => categoria.grupo === macroSeleccionado);
+  const grupoActivo = (gruposMacro.find((grupo) => grupo.clave === macroActivo) ?? gruposMacro[0])!;
+  const categoriasActivas = items.filter((categoria) => categoria.grupo === macroActivo);
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(380px,0.85fr)]">
@@ -192,7 +188,7 @@ export function PresupuestoEditor({
           <CardTitle>Categorías</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="space-y-1.5"><label htmlFor="macroPresupuesto" className="text-sm font-medium">Categoría macro</label><div className="flex gap-2"><Select id="macroPresupuesto" value={macroSeleccionado} onChange={(event) => setMacroSeleccionado(event.target.value)}>{gruposMacro.map((grupo) => <option key={grupo.id} value={grupo.clave}>{grupo.nombre}</option>)}</Select><Button type="button" variant="outline" size="icon" onClick={() => abrirGrupo("nuevo")} aria-label="Añadir categoría macro"><Plus size={15} /></Button><Button type="button" variant="outline" size="icon" onClick={() => abrirGrupo(grupoActivo)} aria-label={`Editar ${grupoActivo.nombre}`}><Pencil size={15} /></Button><Button type="button" variant="outline" size="icon" onClick={() => setEliminandoGrupo(grupoActivo)} aria-label={`Eliminar ${grupoActivo.nombre}`}><Trash2 size={15} /></Button></div></div>
+          <div className="space-y-1.5"><label htmlFor="macroPresupuesto" className="text-sm font-medium">Categoría macro</label><div className="flex gap-2"><Select id="macroPresupuesto" value={macroActivo} onChange={(event) => setMacroSeleccionado(event.target.value)}>{gruposMacro.map((grupo) => <option key={grupo.id} value={grupo.clave}>{grupo.nombre}</option>)}</Select><Button type="button" variant="outline" size="icon" onClick={() => abrirGrupo("nuevo")} aria-label="Añadir categoría macro"><Plus size={15} /></Button><Button type="button" variant="outline" size="icon" onClick={() => abrirGrupo(grupoActivo)} aria-label={`Editar ${grupoActivo.nombre}`}><Pencil size={15} /></Button><Button type="button" variant="outline" size="icon" onClick={() => setEliminandoGrupo(grupoActivo)} aria-label={`Eliminar ${grupoActivo.nombre}`}><Trash2 size={15} /></Button></div></div>
           <div className="flex items-center justify-between"><p className="flex items-center gap-2 text-sm font-medium"><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: grupoActivo.color }} /> Categorías micro</p><Button type="button" variant="ghost" size="sm" onClick={() => setCategoriasExpandidas((actual) => !actual)}>{categoriasExpandidas ? "Colapsar" : "Expandir"}</Button></div>
           {categoriasExpandidas && <div className="space-y-1.5">
             {categoriasActivas.map((c) => {

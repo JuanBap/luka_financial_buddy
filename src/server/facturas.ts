@@ -9,8 +9,8 @@ import { esMesDeFactura } from "@/lib/facturas";
 import type { Factura } from "@/db/schema";
 
 export async function getFacturas() {
-  ensureDb();
-  return db.select().from(facturas).where(eq(facturas.activa, true)).all();
+  await ensureDb();
+  return await db.select().from(facturas).where(eq(facturas.activa, true));
 }
 
 export async function crearFactura(data: {
@@ -23,8 +23,8 @@ export async function crearFactura(data: {
   compartida: boolean;
   pctMiParte: number;
 }) {
-  ensureDb();
-  db.insert(facturas).values({ ...data, activa: true }).run();
+  await ensureDb();
+  await db.insert(facturas).values({ ...data, activa: true });
   revalidatePath("/recibos");
   revalidatePath("/");
 }
@@ -42,53 +42,53 @@ export async function actualizarFactura(
     pctMiParte: number;
   }
 ) {
-  ensureDb();
-  db.update(facturas).set(data).where(eq(facturas.id, id)).run();
+  await ensureDb();
+  await db.update(facturas).set(data).where(eq(facturas.id, id));
   revalidatePath("/recibos");
   revalidatePath("/");
 }
 
 export async function archivarFactura(id: number) {
-  ensureDb();
-  db.update(facturas).set({ activa: false }).where(eq(facturas.id, id)).run();
+  await ensureDb();
+  await db.update(facturas).set({ activa: false }).where(eq(facturas.id, id));
   revalidatePath("/recibos");
   revalidatePath("/");
 }
 
 /** Genera (si hace falta) y devuelve los pagos de facturas que aplican a este periodo */
 export async function getFacturaPagosPeriodo(periodo: string) {
-  ensureDb();
-  const activas = db.select().from(facturas).where(eq(facturas.activa, true)).all();
+  await ensureDb();
+  const activas = await db.select().from(facturas).where(eq(facturas.activa, true));
   const resultado: { factura: Factura; pago: typeof facturaPagos.$inferSelect }[] = [];
 
   for (const factura of activas) {
     if (!esMesDeFactura(factura, periodo)) continue;
 
-    let pago = db
+    let pago = await db
       .select()
       .from(facturaPagos)
       .where(and(eq(facturaPagos.facturaId, factura.id), eq(facturaPagos.periodo, periodo)))
-      .get();
+      .limit(1).then((rows) => rows[0]);
 
     if (!pago) {
       const [anio, mes] = periodo.split("-").map(Number);
       const fechaVencimiento = `${anio}-${String(mes).padStart(2, "0")}-${String(factura.diaVencimiento).padStart(2, "0")}`;
       const montoMiParte = Math.round(factura.montoEstimado * (factura.pctMiParte / 100));
 
-      db.insert(facturaPagos).values({
+      await db.insert(facturaPagos).values({
         facturaId: factura.id,
         periodo,
         montoTotal: factura.montoEstimado,
         montoMiParte,
         estado: "pendiente",
         fechaVencimiento,
-      }).run();
+      });
 
-      pago = db
+      pago = await db
         .select()
         .from(facturaPagos)
         .where(and(eq(facturaPagos.facturaId, factura.id), eq(facturaPagos.periodo, periodo)))
-        .get()!;
+        .limit(1).then((rows) => rows[0])!;
     }
 
     resultado.push({ factura, pago });
@@ -103,31 +103,31 @@ export async function marcarFacturaPagada(data: {
   montoMiParte: number;
   categoriaId: number | null;
 }) {
-  ensureDb();
-  const pago = db.select().from(facturaPagos).where(eq(facturaPagos.id, data.pagoId)).get();
+  await ensureDb();
+  const pago = await db.select().from(facturaPagos).where(eq(facturaPagos.id, data.pagoId)).limit(1).then((rows) => rows[0]);
   if (!pago) return;
 
-  const factura = db.select().from(facturas).where(eq(facturas.id, pago.facturaId)).get();
+  const factura = await db.select().from(facturas).where(eq(facturas.id, pago.facturaId)).limit(1).then((rows) => rows[0]);
   const fecha = hoyISO();
 
-  const mov = db.insert(movimientos).values({
+  const [mov] = await db.insert(movimientos).values({
     fecha,
     tipo: "gasto",
     monto: data.montoMiParte,
     categoriaId: data.categoriaId,
     nota: `${factura?.nombre ?? "Recibo"} ${pago.periodo}`,
-  }).run();
+  }).returning({ id: movimientos.id });
 
-  db.update(facturaPagos)
+  await db.update(facturaPagos)
     .set({
       montoTotal: data.montoTotal,
       montoMiParte: data.montoMiParte,
       estado: "pagado",
       fechaPago: fecha,
-      movimientoId: Number(mov.lastInsertRowid),
+      movimientoId: mov.id,
     })
     .where(eq(facturaPagos.id, data.pagoId))
-    .run();
+    ;
 
   revalidatePath("/recibos");
   revalidatePath("/gastos");
@@ -137,8 +137,8 @@ export async function marcarFacturaPagada(data: {
 
 /** Próximos vencimientos (incluye periodos futuros que sí facturan, aunque no tengan fila aún) */
 export async function getProximosVencimientos(mesesAdelante = 6) {
-  ensureDb();
-  const activas = db.select().from(facturas).where(eq(facturas.activa, true)).all();
+  await ensureDb();
+  const activas = await db.select().from(facturas).where(eq(facturas.activa, true));
   const hoy = new Date();
   const proximos: { factura: Factura; periodo: string; fechaVencimiento: string }[] = [];
 
@@ -156,6 +156,6 @@ export async function getProximosVencimientos(mesesAdelante = 6) {
 }
 
 export async function getHistorialFacturas() {
-  ensureDb();
-  return db.select().from(facturaPagos).orderBy(desc(facturaPagos.periodo)).all();
+  await ensureDb();
+  return await db.select().from(facturaPagos).orderBy(desc(facturaPagos.periodo));
 }

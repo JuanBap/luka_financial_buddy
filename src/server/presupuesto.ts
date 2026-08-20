@@ -1,23 +1,23 @@
 "use server";
 import { db } from "@/db";
 import { presupuestos, movimientos, categorias, fuentesIngreso, deudas, aportes, perfil, gruposPresupuesto } from "@/db/schema";
-import { eq, and, gte, lte, sql, asc } from "drizzle-orm";
+import { eq, and, gte, sql, asc } from "drizzle-orm";
 import { ensureDb } from "@/db/migrate";
 import { revalidatePath } from "next/cache";
 import { generarAporte } from "./aportes";
 import { periodoActual } from "@/lib/money";
 
 export async function getPresupuestos(periodo: string) {
-  ensureDb();
-  return db.select().from(presupuestos).where(eq(presupuestos.periodo, periodo)).all();
+  await ensureDb();
+  return await db.select().from(presupuestos).where(eq(presupuestos.periodo, periodo));
 }
 
 export async function getGastoPorCategoria(periodo: string) {
-  ensureDb();
+  await ensureDb();
   return db
     .select({
       categoriaId: movimientos.categoriaId,
-      total: sql<number>`sum(${movimientos.monto})`,
+      total: sql<number>`sum(${movimientos.monto})`.mapWith(Number),
     })
     .from(movimientos)
     .where(
@@ -27,7 +27,7 @@ export async function getGastoPorCategoria(periodo: string) {
       )
     )
     .groupBy(movimientos.categoriaId)
-    .all();
+    ;
 }
 
 export interface ResumenPlan {
@@ -58,29 +58,29 @@ export interface ResumenPlan {
 }
 
 export async function getResumenPlan(periodo: string): Promise<ResumenPlan> {
-  ensureDb();
+  await ensureDb();
 
   // Prioridad para el ingreso del mes:
   // 1) ingresos reales ya registrados en el periodo (lo que de verdad llegó)
   // 2) ingreso neto manual definido en el perfil
   // 3) suma de fuentes de ingreso activas (bruto, estimado)
-  const ingresosRegistradosRow = db
-    .select({ total: sql<number>`sum(${movimientos.monto})` })
+  const ingresosRegistradosRow = await db
+    .select({ total: sql<number>`sum(${movimientos.monto})`.mapWith(Number) })
     .from(movimientos)
     .where(and(
       eq(movimientos.tipo, "ingreso"),
       sql`coalesce(${movimientos.periodoPresupuesto}, substr(${movimientos.fecha}, 1, 7)) = ${periodo}`
     ))
-    .get();
+    .limit(1).then((rows) => rows[0]);
   const ingresoRegistrado = ingresosRegistradosRow?.total ?? 0;
   const ingresoEsRegistrado = ingresoRegistrado > 0;
 
-  const perfilData = db.select().from(perfil).get();
+  const perfilData = await db.select().from(perfil).limit(1).then((rows) => rows[0]);
   const ingresoManual = perfilData?.ingresoNetoManual ?? 0;
   const ingresoEsManual = !ingresoEsRegistrado && ingresoManual > 0;
   const ingresoEsNeto = ingresoEsRegistrado || ingresoEsManual;
 
-  const fuentes = db.select().from(fuentesIngreso).where(eq(fuentesIngreso.activa, true)).all();
+  const fuentes = await db.select().from(fuentesIngreso).where(eq(fuentesIngreso.activa, true));
   const ingresoFijo = ingresoEsRegistrado
     ? ingresoRegistrado
     : ingresoEsManual
@@ -91,7 +91,8 @@ export async function getResumenPlan(periodo: string): Promise<ResumenPlan> {
   // descontados y no se vuelven a restar del disponible.
   let aporteTotal = 0;
   if (!ingresoEsNeto) {
-    let aporte = db.select().from(aportes).where(eq(aportes.periodo, periodo)).get() ?? null;
+    let aporte: typeof aportes.$inferSelect | null =
+      await db.select().from(aportes).where(eq(aportes.periodo, periodo)).limit(1).then((rows) => rows[0]) ?? null;
     if (!aporte && ingresoFijo > 0 && periodo === periodoActual()) {
       try {
         aporte = await generarAporte(periodo);
@@ -102,10 +103,10 @@ export async function getResumenPlan(periodo: string): Promise<ResumenPlan> {
     aporteTotal = aporte?.total ?? 0;
   }
 
-  const deudasActivas = db.select().from(deudas).where(eq(deudas.activa, true)).all();
+  const deudasActivas = await db.select().from(deudas).where(eq(deudas.activa, true));
   const cuotasDeudas = deudasActivas.reduce((s, d) => s + d.cuotaMinima, 0);
 
-  const cats = db.select().from(categorias).all();
+  const cats = await db.select().from(categorias);
   const catMap = new Map(cats.map((c) => [c.id, c]));
   const raices = cats.filter(
     // Los aportes a una deuda sí consumen presupuesto; "Aportes" (la
@@ -115,8 +116,10 @@ export async function getResumenPlan(periodo: string): Promise<ResumenPlan> {
 
   // Gasto del periodo con rollup a raíz
   const gastoRows = await getGastoPorCategoria(periodo);
-  const gastoTotalPeriodo = db.select({ total: sql<number>`coalesce(sum(${movimientos.monto}), 0)` }).from(movimientos).where(and(eq(movimientos.tipo, "gasto"), sql`coalesce(${movimientos.periodoPresupuesto}, substr(${movimientos.fecha}, 1, 7)) = ${periodo}`)).get()?.total ?? 0;
-  const gastoSinCategoria = db.select({ total: sql<number>`coalesce(sum(${movimientos.monto}), 0)` }).from(movimientos).where(and(eq(movimientos.tipo, "gasto"), sql`${movimientos.categoriaId} is null`, sql`coalesce(${movimientos.periodoPresupuesto}, substr(${movimientos.fecha}, 1, 7)) = ${periodo}`)).get()?.total ?? 0;
+  const gastoTotalRow = await db.select({ total: sql<number>`coalesce(sum(${movimientos.monto}), 0)`.mapWith(Number) }).from(movimientos).where(and(eq(movimientos.tipo, "gasto"), sql`coalesce(${movimientos.periodoPresupuesto}, substr(${movimientos.fecha}, 1, 7)) = ${periodo}`)).limit(1).then((rows) => rows[0]);
+  const gastoSinCategoriaRow = await db.select({ total: sql<number>`coalesce(sum(${movimientos.monto}), 0)`.mapWith(Number) }).from(movimientos).where(and(eq(movimientos.tipo, "gasto"), sql`${movimientos.categoriaId} is null`, sql`coalesce(${movimientos.periodoPresupuesto}, substr(${movimientos.fecha}, 1, 7)) = ${periodo}`)).limit(1).then((rows) => rows[0]);
+  const gastoTotalPeriodo = gastoTotalRow?.total ?? 0;
+  const gastoSinCategoria = gastoSinCategoriaRow?.total ?? 0;
   const gastadoPorRaiz = new Map<number, number>();
   for (const row of gastoRows) {
     if (!row.categoriaId) continue;
@@ -130,15 +133,15 @@ export async function getResumenPlan(periodo: string): Promise<ResumenPlan> {
   const hoy = new Date();
   const hace90 = new Date(hoy.getTime() - 90 * 24 * 60 * 60 * 1000);
   const desde90 = hace90.toISOString().split("T")[0];
-  const histRows = db
+  const histRows = await db
     .select({
       categoriaId: movimientos.categoriaId,
-      total: sql<number>`sum(${movimientos.monto})`,
+      total: sql<number>`sum(${movimientos.monto})`.mapWith(Number),
     })
     .from(movimientos)
     .where(and(eq(movimientos.tipo, "gasto"), gte(movimientos.fecha, desde90)))
     .groupBy(movimientos.categoriaId)
-    .all();
+    ;
   const promedioPorRaiz = new Map<number, number>();
   for (const row of histRows) {
     if (!row.categoriaId) continue;
@@ -148,13 +151,13 @@ export async function getResumenPlan(periodo: string): Promise<ResumenPlan> {
     promedioPorRaiz.set(raizId, (promedioPorRaiz.get(raizId) ?? 0) + row.total);
   }
 
-  const presupuestosRows = db
+  const presupuestosRows = await db
     .select()
     .from(presupuestos)
     .where(eq(presupuestos.periodo, periodo))
-    .all();
+    ;
   const presMap = new Map(presupuestosRows.map((p) => [p.categoriaId, p.monto]));
-  const gruposMacro = db.select().from(gruposPresupuesto).orderBy(asc(gruposPresupuesto.orden)).all();
+  const gruposMacro = await db.select().from(gruposPresupuesto).orderBy(asc(gruposPresupuesto.orden));
 
   return {
     ingresoFijo,
@@ -187,36 +190,36 @@ function colorValido(color: string) {
 }
 
 export async function crearGrupoPresupuesto(data: { nombre: string; color: string }) {
-  ensureDb();
+  await ensureDb();
   const nombre = data.nombre.trim();
   if (!nombre) throw new Error("El grupo macro necesita un nombre.");
   if (!colorValido(data.color)) throw new Error("Elige un color válido.");
-  const existentes = db.select().from(gruposPresupuesto).all();
+  const existentes = await db.select().from(gruposPresupuesto);
   const base = nombre.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "grupo";
   let clave = base;
   let consecutivo = 2;
   while (existentes.some((grupo) => grupo.clave === clave)) clave = `${base}-${consecutivo++}`;
   const orden = existentes.reduce((maximo, grupo) => Math.max(maximo, grupo.orden), 0) + 1;
-  db.insert(gruposPresupuesto).values({ clave, nombre, color: data.color, orden }).run();
+  await db.insert(gruposPresupuesto).values({ clave, nombre, color: data.color, orden });
   revalidatePath("/presupuesto");
 }
 
 export async function actualizarGrupoPresupuesto(id: number, data: { nombre: string; color: string }) {
-  ensureDb();
+  await ensureDb();
   const nombre = data.nombre.trim();
   if (!nombre) throw new Error("El grupo macro necesita un nombre.");
   if (!colorValido(data.color)) throw new Error("Elige un color válido.");
-  db.update(gruposPresupuesto).set({ nombre, color: data.color }).where(eq(gruposPresupuesto.id, id)).run();
+  await db.update(gruposPresupuesto).set({ nombre, color: data.color }).where(eq(gruposPresupuesto.id, id));
   revalidatePath("/presupuesto");
 }
 
 export async function eliminarGrupoPresupuesto(id: number) {
-  ensureDb();
-  const grupo = db.select().from(gruposPresupuesto).where(eq(gruposPresupuesto.id, id)).get();
+  await ensureDb();
+  const grupo = await db.select().from(gruposPresupuesto).where(eq(gruposPresupuesto.id, id)).limit(1).then((rows) => rows[0]);
   if (!grupo) return;
-  const categoriaAsignada = db.select().from(categorias).where(eq(categorias.grupoMacro, grupo.clave)).get();
+  const categoriaAsignada = await db.select().from(categorias).where(eq(categorias.grupoMacro, grupo.clave)).limit(1).then((rows) => rows[0]);
   if (categoriaAsignada) throw new Error("Mueve o elimina sus categorías antes de borrar este grupo macro.");
-  db.delete(gruposPresupuesto).where(eq(gruposPresupuesto.id, id)).run();
+  await db.delete(gruposPresupuesto).where(eq(gruposPresupuesto.id, id));
   revalidatePath("/presupuesto");
 }
 
@@ -224,9 +227,9 @@ export async function guardarPresupuestos(
   periodo: string,
   items: { categoriaId: number; monto: number }[]
 ) {
-  ensureDb();
+  await ensureDb();
   for (const item of items) {
-    const existing = db
+    const existing = await db
       .select()
       .from(presupuestos)
       .where(
@@ -235,14 +238,14 @@ export async function guardarPresupuestos(
           eq(presupuestos.periodo, periodo)
         )
       )
-      .get();
+      .limit(1).then((rows) => rows[0]);
 
     if (item.monto <= 0) {
-      if (existing) db.delete(presupuestos).where(eq(presupuestos.id, existing.id)).run();
+      if (existing) await db.delete(presupuestos).where(eq(presupuestos.id, existing.id));
     } else if (existing) {
-      db.update(presupuestos).set({ monto: item.monto }).where(eq(presupuestos.id, existing.id)).run();
+      await db.update(presupuestos).set({ monto: item.monto }).where(eq(presupuestos.id, existing.id));
     } else {
-      db.insert(presupuestos).values({ ...item, periodo }).run();
+      await db.insert(presupuestos).values({ ...item, periodo });
     }
   }
   revalidatePath("/presupuesto");

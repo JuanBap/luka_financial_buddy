@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { CompraUsd } from "@/db/schema";
-import { formatCOP, parseCOP } from "@/lib/money";
+import { formatCOP } from "@/lib/money";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { eliminarCompraUsd, actualizarCompraUsd } from "@/server/inversiones";

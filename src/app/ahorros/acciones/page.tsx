@@ -26,23 +26,20 @@ export default async function AccionesPage() {
     comprasPorAccion.set(c.accionId, lista);
   }
 
-  let invertidoTotal = 0;
-  let valorActualTotal = 0;
-  let algunPrecioFaltante = false;
-
   const filas = acciones.map((accion, i) => {
     const compras = comprasPorAccion.get(accion.id) ?? [];
     const cotizacion = cotizaciones[i];
     const totalAcciones = compras.reduce((s, c) => s + c.cantidad, 0);
     const invertido = compras.reduce((s, c) => s + c.cantidad * c.precioCompra, 0);
-    invertidoTotal += invertido;
-    if (cotizacion) {
-      valorActualTotal += totalAcciones * cotizacion.precio;
-    } else {
-      algunPrecioFaltante = true;
-    }
-    return { accion, compras, cotizacion };
+    return { accion, compras, cotizacion, totalAcciones, invertido };
   });
+
+  const invertidoTotal = filas.reduce((total, fila) => total + fila.invertido, 0);
+  const valorActualTotal = filas.reduce(
+    (total, fila) => total + (fila.cotizacion ? fila.totalAcciones * fila.cotizacion.precio : 0),
+    0
+  );
+  const algunPrecioFaltante = filas.some((fila) => !fila.cotizacion);
 
   const gananciaTotal = valorActualTotal - invertidoTotal;
   const gananciaPctTotal = invertidoTotal > 0 ? (gananciaTotal / invertidoTotal) * 100 : null;
