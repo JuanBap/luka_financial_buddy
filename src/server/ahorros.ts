@@ -7,10 +7,12 @@ import { ensureDb } from "@/db/migrate";
 import { revalidatePath } from "next/cache";
 import { hoyISO, periodoActual } from "@/lib/money";
 import { requireUserId } from "./user";
+import { cachedUserQuery, invalidateUserCache } from "./cache";
 
 type TipoCuenta = "liquidez" | "emergencia" | "meta" | "otro";
 
-function revalidarAhorros() {
+function revalidarAhorros(userId: string) {
+  invalidateUserCache(userId);
   revalidatePath("/ahorros");
   revalidatePath("/ahorros/cuentas");
   revalidatePath("/gastos");
@@ -26,7 +28,9 @@ function montoValido(monto: number) {
 export async function getCuentas() {
   await ensureDb();
   const userId = await requireUserId();
-  return await db.select().from(cuentasAhorro).where(and(eq(cuentasAhorro.userId, userId), eq(cuentasAhorro.activa, true)));
+  return cachedUserQuery("cuentas-ahorro-activas", userId, () =>
+    db.select().from(cuentasAhorro).where(and(eq(cuentasAhorro.userId, userId), eq(cuentasAhorro.activa, true)))
+  );
 }
 
 export async function getMovimientosAhorro() {
@@ -95,7 +99,7 @@ export async function clasificarAhorroPendiente(
     });
     await tx.update(cuentasAhorro).set({ saldo: cuenta.saldo + movimiento.monto }).where(and(eq(cuentasAhorro.userId, userId), eq(cuentasAhorro.id, cuentaId)));
   });
-  revalidarAhorros();
+  revalidarAhorros(userId);
 }
 
 export async function crearCuenta(data: {
@@ -135,7 +139,7 @@ export async function crearCuenta(data: {
       nota: "Saldo inicial declarado",
     });
   }
-  revalidarAhorros();
+  revalidarAhorros(userId);
 }
 
 export async function registrarAporteCuenta(data: {
@@ -175,7 +179,7 @@ export async function registrarAporteCuenta(data: {
     });
     await tx.update(cuentasAhorro).set({ saldo: cuenta.saldo + monto }).where(and(eq(cuentasAhorro.userId, userId), eq(cuentasAhorro.id, cuenta.id)));
   });
-  revalidarAhorros();
+  revalidarAhorros(userId);
 }
 
 export async function retirarAhorroADisponible(data: {
@@ -215,7 +219,7 @@ export async function retirarAhorroADisponible(data: {
     });
     await tx.update(cuentasAhorro).set({ saldo: cuenta.saldo - solicitado }).where(and(eq(cuentasAhorro.userId, userId), eq(cuentasAhorro.id, cuenta.id)));
   });
-  revalidarAhorros();
+  revalidarAhorros(userId);
 }
 
 export async function transferirAhorro(data: {
@@ -242,7 +246,7 @@ export async function transferirAhorro(data: {
     await tx.update(cuentasAhorro).set({ saldo: origen.saldo - monto }).where(and(eq(cuentasAhorro.userId, userId), eq(cuentasAhorro.id, origen.id)));
     await tx.update(cuentasAhorro).set({ saldo: destino.saldo + monto }).where(and(eq(cuentasAhorro.userId, userId), eq(cuentasAhorro.id, destino.id)));
   });
-  revalidarAhorros();
+  revalidarAhorros(userId);
 }
 
 export async function registrarRendimientoCuenta(data: {
@@ -260,7 +264,7 @@ export async function registrarRendimientoCuenta(data: {
     await tx.insert(movimientosAhorro).values({ userId, cuentaId: cuenta.id, fecha: data.fecha ?? hoyISO(), tipo: "rendimiento", monto, nota: data.nota?.trim() || "Rendimiento abonado" });
     await tx.update(cuentasAhorro).set({ saldo: cuenta.saldo + monto }).where(and(eq(cuentasAhorro.userId, userId), eq(cuentasAhorro.id, cuenta.id)));
   });
-  revalidarAhorros();
+  revalidarAhorros(userId);
 }
 
 export async function ajustarSaldoCuenta(data: {
@@ -286,7 +290,7 @@ export async function ajustarSaldoCuenta(data: {
     });
     await tx.update(cuentasAhorro).set({ saldo: saldoReal }).where(and(eq(cuentasAhorro.userId, userId), eq(cuentasAhorro.id, cuenta.id)));
   });
-  revalidarAhorros();
+  revalidarAhorros(userId);
 }
 
 export async function actualizarCuenta(
@@ -312,7 +316,7 @@ export async function actualizarCuenta(
     metaMonto: Math.max(0, Math.round(data.metaMonto)),
     disponibilidadDias: Math.max(0, Math.round(data.disponibilidadDias)),
   }).where(and(eq(cuentasAhorro.userId, userId), eq(cuentasAhorro.id, id)));
-  revalidarAhorros();
+  revalidarAhorros(userId);
 }
 
 export async function actualizarMetaFondoEmergencia(cuentaId: number, metaMonto: number) {
@@ -323,12 +327,12 @@ export async function actualizarMetaFondoEmergencia(cuentaId: number, metaMonto:
   const meta = Math.round(metaMonto);
   if (!Number.isFinite(meta) || meta <= 0) throw new Error("La meta debe ser mayor que cero.");
   await db.update(cuentasAhorro).set({ metaMonto: meta }).where(and(eq(cuentasAhorro.userId, userId), eq(cuentasAhorro.id, cuentaId)));
-  revalidarAhorros();
+  revalidarAhorros(userId);
 }
 
 export async function archivarCuenta(id: number) {
   await ensureDb();
   const userId = await requireUserId();
   await db.update(cuentasAhorro).set({ activa: false }).where(and(eq(cuentasAhorro.userId, userId), eq(cuentasAhorro.id, id)));
-  revalidarAhorros();
+  revalidarAhorros(userId);
 }

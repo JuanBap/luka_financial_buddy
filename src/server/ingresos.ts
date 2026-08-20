@@ -5,11 +5,14 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { ensureDb } from "@/db/migrate";
 import { revalidatePath } from "next/cache";
 import { requireUserId } from "./user";
+import { cachedUserQuery, invalidateUserCache } from "./cache";
 
 export async function getFuentes() {
   await ensureDb();
   const userId = await requireUserId();
-  return await db.select().from(fuentesIngreso).where(eq(fuentesIngreso.userId, userId));
+  return cachedUserQuery("fuentes-ingreso", userId, () =>
+    db.select().from(fuentesIngreso).where(eq(fuentesIngreso.userId, userId))
+  );
 }
 
 export async function getIngresosPorPeriodo(periodo: string) {
@@ -50,6 +53,7 @@ export async function crearFuente(data: {
   await ensureDb();
   const userId = await requireUserId();
   await db.insert(fuentesIngreso).values({ ...data, userId, activa: true });
+  invalidateUserCache(userId);
   revalidatePath("/ingresos");
   revalidatePath("/");
 }
@@ -79,6 +83,7 @@ export async function actualizarFuente(
   await ensureDb();
   const userId = await requireUserId();
   await db.update(fuentesIngreso).set(data).where(and(eq(fuentesIngreso.userId, userId), eq(fuentesIngreso.id, id)));
+  invalidateUserCache(userId);
   revalidatePath("/ingresos");
   revalidatePath("/");
 }
@@ -87,6 +92,7 @@ export async function eliminarFuente(id: number) {
   await ensureDb();
   const userId = await requireUserId();
   await db.delete(fuentesIngreso).where(and(eq(fuentesIngreso.userId, userId), eq(fuentesIngreso.id, id)));
+  invalidateUserCache(userId);
   revalidatePath("/ingresos");
   revalidatePath("/");
 }

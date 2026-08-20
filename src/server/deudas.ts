@@ -7,8 +7,10 @@ import { ensureDb } from "@/db/migrate";
 import { revalidatePath } from "next/cache";
 import { hoyISO } from "@/lib/money";
 import { requireUserId } from "./user";
+import { cachedUserQuery, invalidateUserCache } from "./cache";
 
-function revalidarDeudas() {
+function revalidarDeudas(userId: string) {
+  invalidateUserCache(userId);
   revalidatePath("/deudas");
   revalidatePath("/gastos");
   revalidatePath("/presupuesto");
@@ -18,7 +20,9 @@ function revalidarDeudas() {
 export async function getDeudas() {
   await ensureDb();
   const userId = await requireUserId();
-  return await db.select().from(deudas).where(and(eq(deudas.userId, userId), eq(deudas.activa, true)));
+  return cachedUserQuery("deudas-activas", userId, () =>
+    db.select().from(deudas).where(and(eq(deudas.userId, userId), eq(deudas.activa, true)))
+  );
 }
 
 export async function getTodasDeudas() {
@@ -62,7 +66,7 @@ export async function crearDeuda(data: {
     diaPago: Math.min(31, Math.max(1, Math.round(data.diaPago))),
     activa: true,
   });
-  revalidarDeudas();
+  revalidarDeudas(userId);
 }
 
 export async function actualizarDeuda(
@@ -88,7 +92,7 @@ export async function actualizarDeuda(
     cuotaMinima: Math.max(0, Math.round(data.cuotaMinima)),
     diaPago: Math.min(31, Math.max(1, Math.round(data.diaPago))),
   }).where(and(eq(deudas.userId, userId), eq(deudas.id, id)));
-  revalidarDeudas();
+  revalidarDeudas(userId);
 }
 
 export async function registrarPago(data: {
@@ -143,7 +147,7 @@ export async function registrarPago(data: {
     const nuevoSaldo = deuda.saldoActual - monto;
     await tx.update(deudas).set({ saldoActual: nuevoSaldo, activa: nuevoSaldo > 0 }).where(and(eq(deudas.userId, userId), eq(deudas.id, data.deudaId)));
   });
-  revalidarDeudas();
+  revalidarDeudas(userId);
 }
 
 export async function conciliarSaldoDeuda(data: {
@@ -170,12 +174,12 @@ export async function conciliarSaldoDeuda(data: {
     });
     await tx.update(deudas).set({ saldoActual: saldoReal, activa: saldoReal > 0 }).where(and(eq(deudas.userId, userId), eq(deudas.id, deuda.id)));
   });
-  revalidarDeudas();
+  revalidarDeudas(userId);
 }
 
 export async function eliminarDeuda(id: number) {
   await ensureDb();
   const userId = await requireUserId();
   await db.update(deudas).set({ activa: false }).where(and(eq(deudas.userId, userId), eq(deudas.id, id)));
-  revalidarDeudas();
+  revalidarDeudas(userId);
 }

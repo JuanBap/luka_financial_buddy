@@ -5,6 +5,7 @@ import { eq, and, gte, lte, desc, sql } from "drizzle-orm";
 import { ensureDb } from "@/db/migrate";
 import { revalidatePath } from "next/cache";
 import { requireUserId } from "./user";
+import { cachedUserQuery, invalidateUserCache } from "./cache";
 
 export async function getMovimientos(periodo?: string) {
   await ensureDb();
@@ -39,7 +40,9 @@ export async function getIngresosParaPresupuesto(periodo: string) {
 export async function getCategorias() {
   await ensureDb();
   const userId = await requireUserId();
-  return await db.select().from(categorias).where(eq(categorias.userId, userId));
+  return cachedUserQuery("categorias", userId, () =>
+    db.select().from(categorias).where(eq(categorias.userId, userId))
+  );
 }
 
 export async function crearGastoRecurrente(data: {
@@ -61,6 +64,7 @@ export async function crearGastoRecurrente(data: {
     diaCobro: Math.min(31, Math.max(1, data.diaCobro)),
     activa: true,
   });
+  invalidateUserCache(userId);
   revalidatePath("/gastos");
   revalidatePath("/presupuesto");
 }
@@ -103,6 +107,7 @@ export async function confirmarGastoFijo(pagoId: number) {
       .returning({ id: movimientos.id });
     await tx.update(pagosGastoRecurrente).set({ estado: "pagado", fechaPago: fecha, movimientoId: movimiento.id }).where(and(eq(pagosGastoRecurrente.userId, userId), eq(pagosGastoRecurrente.id, pagoId)));
   });
+  invalidateUserCache(userId);
   revalidatePath("/gastos");
   revalidatePath("/presupuesto");
   revalidatePath("/");
@@ -299,6 +304,7 @@ export async function crearCategoria(data: {
   const userId = await requireUserId();
   if (!data.nombre.trim()) throw new Error("La categoría necesita un nombre.");
   await db.insert(categorias).values({ ...data, userId, nombre: data.nombre.trim() });
+  invalidateUserCache(userId);
   revalidatePath("/gastos");
   revalidatePath("/presupuesto");
 }
@@ -311,6 +317,7 @@ export async function actualizarCategoria(id: number, data: {
   const userId = await requireUserId();
   if (!data.nombre.trim()) throw new Error("La categoría necesita un nombre.");
   await db.update(categorias).set({ nombre: data.nombre.trim(), grupoMacro: data.grupoMacro }).where(and(eq(categorias.userId, userId), eq(categorias.id, id)));
+  invalidateUserCache(userId);
   revalidatePath("/gastos");
   revalidatePath("/presupuesto");
 }
@@ -322,6 +329,7 @@ export async function eliminarCategoria(id: number) {
   const tieneMovimientos = await db.select().from(movimientos).where(and(eq(movimientos.userId, userId), eq(movimientos.categoriaId, id))).limit(1).then((rows) => rows[0]);
   if (tieneHijas || tieneMovimientos) throw new Error("No puedes eliminar una categoría que ya tiene subcategorías o movimientos.");
   await db.delete(categorias).where(and(eq(categorias.userId, userId), eq(categorias.id, id)));
+  invalidateUserCache(userId);
   revalidatePath("/gastos");
   revalidatePath("/presupuesto");
 }

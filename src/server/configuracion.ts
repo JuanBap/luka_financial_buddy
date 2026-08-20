@@ -5,17 +5,22 @@ import { and, eq, desc } from "drizzle-orm";
 import { ensureDb } from "@/db/migrate";
 import { revalidatePath } from "next/cache";
 import { requireUserId } from "./user";
+import { cachedUserQuery, invalidateUserCache } from "./cache";
 
 export async function getConfigLegal() {
   await ensureDb();
   const userId = await requireUserId();
-  return await db.select().from(configLegal).where(eq(configLegal.userId, userId)).orderBy(desc(configLegal.anio)).limit(1).then((rows) => rows[0]) ?? null;
+  return cachedUserQuery("config-legal", userId, async () =>
+    (await db.select().from(configLegal).where(eq(configLegal.userId, userId)).orderBy(desc(configLegal.anio)).limit(1))[0] ?? null
+  );
 }
 
 export async function getPerfil() {
   await ensureDb();
   const userId = await requireUserId();
-  return await db.select().from(perfil).where(eq(perfil.userId, userId)).limit(1).then((rows) => rows[0]) ?? null;
+  return cachedUserQuery("perfil", userId, async () =>
+    (await db.select().from(perfil).where(eq(perfil.userId, userId)).limit(1))[0] ?? null
+  );
 }
 
 export async function actualizarPerfil(data: {
@@ -39,6 +44,7 @@ export async function actualizarPerfil(data: {
       ingresoNetoManual: data.ingresoNetoManual ?? 0,
     });
   }
+  invalidateUserCache(userId);
   revalidatePath("/configuracion");
   revalidatePath("/aportes");
   revalidatePath("/presupuesto");
@@ -66,6 +72,7 @@ export async function actualizarConfigLegal(data: {
       pctPensionEmp: 0.04,
     });
   }
+  invalidateUserCache(userId);
   revalidatePath("/configuracion");
   revalidatePath("/aportes");
 }
